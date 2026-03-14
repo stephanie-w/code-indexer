@@ -507,6 +507,6 @@ class AsyncDatabaseManager:
         )
 
         for r in results:
-            if r["qualified_name"] == qualified_name:
+            if r["qualified_name"].lower() == qualified_name.lower():
                 return r
         return None
