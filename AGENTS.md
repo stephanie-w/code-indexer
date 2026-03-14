@@ -122,3 +122,34 @@ Before signaling completion, verify:
 
 - **Interactive Commands**: If a task requires running an interactive CLI or a command that depends on a specific terminal state (like `uv run acp-client`), **request the developer to run it**.
 - **Observational Data**: Ask the developer for specific output or logs if the environment prevents you from seeing them directly.
+
+## 9. Code Indexer MCP Integration
+
+The project includes a Model Context Protocol (MCP) server for code exploration. Use the `code-indexer-mcp` skill when working with code analysis tasks.
+
+### Key Features:
+- **Codebase discovery**: `list_codebases` shows indexed projects with IDs
+- **Symbol search**: `search_symbols` finds classes, functions, methods across codebases
+- **Source retrieval**: `get_symbol_source` gets implementation code
+- **Statistics**: `get_codebase_stats` for database metrics
+
+### Workflow for Code Exploration:
+1. **Discover**: Always start with `list_codebases` to see what's available
+2. **Search**: Use `search_symbols` with filters (kind, codebase_id, pattern)
+3. **Examine**: Retrieve source with `get_symbol_source` for detailed analysis
+4. **Verify**: Use CLI commands (`code-indexer search`, `code-indexer status`) for validation
+
+### Agent Integration:
+- The MCP server runs via `uv run code-indexer server` (stdio transport)
+- MCP clients connect via standard input/output
+- Tools are self-describing via `tools/list` call
+
+### Example Use Cases:
+- "Find all classes named X in project Y"
+- "Show me async functions in the codebase"
+- "Get the implementation of module Z"
+- "What codebases are indexed?"
+
+### Skill Location:
+- `/home/stephanie/.claude/skills/code-indexer-mcp/SKILL.md`
+- Load with `skill("code-indexer-mcp")`
