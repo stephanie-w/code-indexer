@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import time
+from typing import Any
 
 import click
 from xdg_base_dirs import xdg_cache_home
@@ -13,7 +14,7 @@ def format_duration(seconds: float) -> str:
     return f"{seconds:.2f}s"
 
 
-def validate_directory_path(ctx: any, param: any, value: str) -> Path:
+def validate_directory_path(ctx: Any, param: Any, value: str) -> Path:
     """Click validator for directory paths."""
     path = Path(value)
     if not path.exists():
@@ -23,18 +24,9 @@ def validate_directory_path(ctx: any, param: any, value: str) -> Path:
     return path.absolute()
 
 
-class IndexPathResolver:
-    """Resolver for index file paths."""
+def generate_codebase_id(path: Path) -> str:
+    """Generate a unique ID for a codebase from its normalized path."""
+    import hashlib
 
-    @staticmethod
-    def get_index_path(root_path: Path) -> Path:
-        """
-        Get the path to the index file for a given codebase root.
-        We store it in XDG_CACHE_HOME/code-indexer/indices/<hash_of_root_path>.json
-        """
-        import hashlib
-
-        root_hash = hashlib.sha256(str(root_path.absolute()).encode()).hexdigest()[:16]
-        cache_dir = xdg_cache_home() / "code-indexer" / "indices"
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        return cache_dir / f"{root_hash}.json"
+    normalized_path = str(path.absolute())
+    return hashlib.sha256(normalized_path.encode()).hexdigest()[:16]

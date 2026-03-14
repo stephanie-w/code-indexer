@@ -1,20 +1,11 @@
-"""Index Persistence Layer"""
+"""Index Persistence Layer - Database-backed storage"""
 
-from .json_store import (
-    build_index,
-    check_file_staleness,
-    compute_file_hash,
-    create_file_entry,
-    load_index,
-    save_index,
-)
+from .async_db_store import AsyncDatabaseManager
+from .db_store import DatabaseManager, get_database_path
 
 
 __all__ = [
-    "build_index",
-    "check_file_staleness",
-    "compute_file_hash",
-    "create_file_entry",
-    "load_index",
-    "save_index",
+    "AsyncDatabaseManager",
+    "DatabaseManager",
+    "get_database_path",
 ]

@@ -1,19 +1,14 @@
 [project]
 name = "code-indexer"
 version = "0.1.0"
-description = "Interactive client for ACP (Agent Client Protocol) agents"
+description = "Code Indexer CLI and MCP server"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "agent-client-protocol>=0.8.1",
     "aiosqlite>=0.22.1",
     "click>=8.3.1",
     "mcp>=1.26.0",
     "pydantic>=2.12.5",
-    "rich>=13.0.0",
-    "textual>=8.1.1",
-    "textual-dev>=1.8.0",
-    "typeguard>=4.5.1",
     "xdg-base-dirs>=6.0.2",
 ]
 

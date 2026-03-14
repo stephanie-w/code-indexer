@@ -5,12 +5,12 @@ import time
 import click
 
 from ..core.indexer import index_directory
-from ..formatters.base import FormatterContext
+from ..formatters.base import FormatterContext, OutputFormatter
 from ..formatters.json_fmt import JSONFormatter
 from ..formatters.text import TextFormatter
 from ..models import Index
-from ..persistence import json_store
-from ..utils import format_duration, IndexPathResolver, validate_directory_path
+from ..persistence import DatabaseManager
+from ..utils import format_duration, validate_directory_path
 
 
 logger = logging.getLogger("code-indexer")
@@ -19,7 +19,7 @@ logger = logging.getLogger("code-indexer")
 @click.command()
 @click.argument("path", type=click.Path(exists=True), callback=validate_directory_path)
 @click.option(
-    "--output", "-o", type=click.Path(), help="Output path for the index file"
+    "--name", "-n", type=str, help="Human-readable name for the codebase (optional)"
 )
 @click.option(
     "--format",
@@ -29,25 +29,52 @@ logger = logging.getLogger("code-indexer")
     help="Output format",
 )
 @click.option("--verbose", "-v", is_flag=True, help="Enable verbose output")
-def index_command(path: Path, output: str | None, format: str, verbose: bool) -> None:
-    """Index a Python codebase at the given path."""
+def index_command(path: Path, name: str | None, format: str, verbose: bool) -> None:
+    """Index a Python codebase and store symbols in global database."""
     start_time = time.time()
 
     click.echo(f"Indexing codebase at {path}...")
 
+    # TODO: index_directory is still a stub - will need implementation
     symbols = index_directory(path)
-    index = json_store.build_index(path, symbols)
+
+    # Store in database
+    db = DatabaseManager()
+    codebase_id = db.add_codebase(path, name=name)
+    db.update_symbols(codebase_id, symbols)
 
     duration = time.time() - start_time
 
-    index_path = Path(output) if output else IndexPathResolver.get_index_path(path)
-    json_store.save_index(index, index_path)
+    # Get updated codebase info
+    codebase_info = db.get_codebase(codebase_id)
 
-    formatter = TextFormatter() if format == "text" else JSONFormatter()
-    context = FormatterContext(data=index, verbose=verbose)
+    # Format output
+    if format == "json":
+        formatter: OutputFormatter = JSONFormatter()
+        context = FormatterContext(
+            data={
+                "codebase_id": codebase_id,
+                "codebase_info": codebase_info,
+                "symbols_count": len(symbols),
+            },
+            verbose=verbose,
+        )
+        click.echo(formatter.format(context))
+    else:
+        # Text format
+        if codebase_info:
+            click.echo(f"Codebase ID: {codebase_id}")
+            if codebase_info.get("name"):
+                click.echo(f"Name: {codebase_info['name']}")
+            click.echo(f"Path: {codebase_info['path']}")
+            click.echo(f"Files: {codebase_info['file_count']}")
+            click.echo(f"Symbols: {codebase_info['symbol_count']}")
+            click.echo(f"Indexed at: {codebase_info['indexed_at']}")
 
-    click.echo(formatter.format(context))
-    click.echo(f"Index saved to {index_path}")
-    click.echo(
-        f"Indexed {len(symbols)} symbols in {len(index.files)} files. Duration: {format_duration(duration)}"
-    )
+        if verbose and symbols:
+            verbose_formatter: OutputFormatter = TextFormatter()
+            context = FormatterContext(data=symbols, verbose=verbose)
+            click.echo("\nSymbols:")
+            click.echo(verbose_formatter.format(context))
+
+    click.echo(f"Indexed {len(symbols)} symbols in {duration:.2f}s")
