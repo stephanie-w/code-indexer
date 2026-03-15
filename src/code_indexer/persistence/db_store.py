@@ -16,7 +16,7 @@ from ..models import FileEntry, Index, Symbol, SymbolKind
 logger = logging.getLogger("code-indexer.db")
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def get_database_path() -> Path:
@@ -123,6 +123,20 @@ def _apply_migration(conn: sqlite3.Connection, version: int) -> None:
             CREATE INDEX idx_symbols_file_path ON symbols(file_path);
             CREATE INDEX idx_symbols_qualified_name ON symbols(qualified_name);
         """)
+    elif version == 2:
+        cursor.executescript("""
+            CREATE TABLE IF NOT EXISTS imports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                codebase_id TEXT NOT NULL REFERENCES codebases(id) ON DELETE CASCADE,
+                file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+                imported_module TEXT NOT NULL,
+                imported_name TEXT,
+                line_number INTEGER NOT NULL,
+                UNIQUE(codebase_id, file_id, imported_module, imported_name, line_number)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_imports_module ON imports(imported_module);
+        """)
     else:
         raise ValueError(f"Unknown migration version: {version}")
 
@@ -222,8 +236,15 @@ class DatabaseManager:
         self,
         codebase_id: str,
         symbols: list[Symbol],
+        imports_by_file: dict[str, list[dict[str, Any]]] | None = None,
     ) -> None:
-        """Update symbols for a codebase (replaces existing symbols)."""
+        """Update symbols for a codebase (replaces existing symbols).
+
+        Args:
+            codebase_id: The codebase ID
+            symbols: List of Symbol objects
+            imports_by_file: Optional dict mapping file_path to list of import dicts
+        """
         # Group symbols by file path to create file entries
         symbols_by_file: dict[str, list[Symbol]] = {}
         for s in symbols:
@@ -241,6 +262,11 @@ class DatabaseManager:
                 # Delete existing symbols for this codebase
                 cursor.execute(
                     "DELETE FROM symbols WHERE codebase_id = ?", (codebase_id,)
+                )
+
+                # Delete existing imports for this codebase
+                cursor.execute(
+                    "DELETE FROM imports WHERE codebase_id = ?", (codebase_id,)
                 )
 
                 # Delete existing files for this codebase
@@ -297,6 +323,34 @@ class DatabaseManager:
                 """,
                     symbol_rows,
                 )
+
+                # Insert imports
+                if imports_by_file:
+                    import_rows = []
+                    for file_path, file_imports in imports_by_file.items():
+                        fid = file_ids.get(file_path)
+                        if fid is None:
+                            continue
+                        for imp in file_imports:
+                            import_rows.append(
+                                (
+                                    codebase_id,
+                                    fid,
+                                    imp["imported_module"],
+                                    imp.get("imported_name"),
+                                    imp["line_number"],
+                                )
+                            )
+                    if import_rows:
+                        cursor.executemany(
+                            """
+                            INSERT OR IGNORE INTO imports (
+                                codebase_id, file_id, imported_module, imported_name, line_number
+                            )
+                            VALUES (?, ?, ?, ?, ?)
+                        """,
+                            import_rows,
+                        )
 
                 # Update codebase statistics
                 cursor.execute(
@@ -477,3 +531,89 @@ class DatabaseManager:
                 )
 
             return stats
+
+    def update_imports(
+        self,
+        codebase_id: str,
+        file_id: int,
+        imports: list[dict[str, Any]],
+    ) -> None:
+        """Update imports for a file."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+
+            cursor.execute("BEGIN")
+            try:
+                # Delete existing imports for this file
+                cursor.execute(
+                    "DELETE FROM imports WHERE codebase_id = ? AND file_id = ?",
+                    (codebase_id, file_id),
+                )
+
+                # Insert new imports
+                if imports:
+                    import_rows = [
+                        (
+                            codebase_id,
+                            file_id,
+                            imp["imported_module"],
+                            imp.get("imported_name"),
+                            imp["line_number"],
+                        )
+                        for imp in imports
+                    ]
+                    cursor.executemany(
+                        """
+                        INSERT OR IGNORE INTO imports (
+                            codebase_id, file_id, imported_module, imported_name, line_number
+                        )
+                        VALUES (?, ?, ?, ?, ?)
+                    """,
+                        import_rows,
+                    )
+
+                conn.commit()
+
+            except Exception:
+                conn.rollback()
+                raise
+
+    def find_imports(
+        self,
+        module: str,
+        codebase_ids: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Find all imports of a module.
+
+        Returns list of dicts with file_path, line_number, imported_name, imported_module.
+        """
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+
+            query = """
+                SELECT
+                    i.imported_module,
+                    i.imported_name,
+                    i.line_number,
+                    f.relative_path as file_path,
+                    c.id as codebase_id,
+                    c.name as codebase_name,
+                    c.path as codebase_path
+                FROM imports i
+                JOIN files f ON i.file_id = f.id
+                JOIN codebases c ON i.codebase_id = c.id
+                WHERE i.imported_module = ?
+            """
+            params: list[Any] = [module]
+
+            if codebase_ids:
+                placeholders = ",".join("?" * len(codebase_ids))
+                query += f" AND i.codebase_id IN ({placeholders})"
+                params.extend(codebase_ids)
+
+            query += " ORDER BY f.relative_path, i.line_number"
+
+            cursor.execute(query, params)
+
+            columns = [desc[0] for desc in cursor.description]
+            return [dict(zip(columns, row)) for row in cursor.fetchall()]

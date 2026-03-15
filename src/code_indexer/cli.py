@@ -7,6 +7,7 @@ import click
 from .commands import (
     codebases_group,
     db_group,
+    find_imports_command,
     get_source_command,
     index_command,
     search_command,
@@ -26,6 +27,7 @@ def cli() -> None:
 
 cli.add_command(index_command, name="index")
 cli.add_command(search_command, name="search")
+cli.add_command(find_imports_command, name="find-imports")
 cli.add_command(get_source_command, name="get_source")
 cli.add_command(status_command, name="status")
 cli.add_command(codebases_group, name="codebases")

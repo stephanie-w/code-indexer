@@ -35,13 +35,12 @@ def index_command(path: Path, name: str | None, format: str, verbose: bool) -> N
 
     click.echo(f"Indexing codebase at {path}...")
 
-    # TODO: index_directory is still a stub - will need implementation
-    symbols = index_directory(path)
+    symbols, imports_by_file = index_directory(path)
 
     # Store in database
     db = DatabaseManager()
     codebase_id = db.add_codebase(path, name=name)
-    db.update_symbols(codebase_id, symbols)
+    db.update_symbols(codebase_id, symbols, imports_by_file)
 
     duration = time.time() - start_time
 

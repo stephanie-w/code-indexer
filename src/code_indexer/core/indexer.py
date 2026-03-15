@@ -4,6 +4,7 @@ import fnmatch
 import hashlib
 import os
 from pathlib import Path
+from typing import Any
 
 from ..models import ParameterInfo, Symbol, SymbolKind
 
@@ -58,11 +59,14 @@ def should_ignore_path(path: Path, root_path: Path, ignore_patterns: list[str]) 
     rel_path = rel_path.replace(os.sep, "/")
 
     for pattern in ignore_patterns:
-        # Simple fnmatch matching
+        # Check full path
         if fnmatch.fnmatch(rel_path, pattern):
             return True
-        if fnmatch.fnmatch(os.path.basename(rel_path), pattern):
-            return True
+        # Check each path component (handles .venv, __pycache__, etc.)
+        parts = rel_path.split("/")
+        for part in parts:
+            if fnmatch.fnmatch(part, pattern):
+                return True
     return False
 
 
@@ -235,20 +239,26 @@ def extract_symbol_from_node(
     )
 
 
-def parse_file(file_path: Path, root_path: Path) -> list[Symbol]:
-    """Parse a Python file and extract symbols."""
+def parse_file(
+    file_path: Path, root_path: Path
+) -> tuple[list[Symbol], list[dict[str, Any]]]:
+    """Parse a Python file and extract symbols and imports.
+
+    Returns:
+        Tuple of (symbols, imports)
+    """
     try:
         with open(file_path, encoding="utf-8") as f:
             source = f.read()
     except Exception as e:
         print(f"Error reading file {file_path}: {e}")
-        return []
+        return [], []
 
     try:
         tree = ast.parse(source, filename=str(file_path))
     except SyntaxError as e:
         print(f"Syntax error in {file_path}: {e}")
-        return []
+        return [], []
 
     # Calculate module path relative to root
     rel_path = file_path.relative_to(root_path)
@@ -287,22 +297,77 @@ def parse_file(file_path: Path, root_path: Path) -> list[Symbol]:
             )
             symbols.append(func_symbol)
 
-    return symbols
+    # Extract imports
+    imports = extract_imports(tree)
+
+    return symbols, imports
 
 
-def index_directory(root_path: Path) -> list[Symbol]:
-    """Index all Python files in a directory recursively."""
+def extract_imports(tree: ast.Module) -> list[dict[str, Any]]:
+    """Extract imports from an AST tree.
+
+    Returns list of dicts with:
+        - imported_module: top-level module name (e.g., "os", "pandas")
+        - imported_name: specific name imported (e.g., "Path" from from-import)
+        - line_number: line number in source
+    """
+    imports = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                module = alias.name
+                # Get top-level module (e.g., "os" from "os.path")
+                top_module = module.split(".")[0]
+                imports.append(
+                    {
+                        "imported_module": top_module,
+                        "imported_name": alias.asname or alias.name,
+                        "line_number": node.lineno,
+                    }
+                )
+
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                module = node.module
+                # Get top-level module
+                top_module = module.split(".")[0]
+                for alias in node.names:
+                    imports.append(
+                        {
+                            "imported_module": top_module,
+                            "imported_name": alias.asname or alias.name,
+                            "line_number": node.lineno,
+                        }
+                    )
+
+    return imports
+
+
+def index_directory(
+    root_path: Path,
+) -> tuple[list[Symbol], dict[str, list[dict[str, Any]]]]:
+    """Index all Python files in a directory recursively.
+
+    Returns:
+        Tuple of (symbols, imports_by_file)
+        - symbols: list of Symbol objects
+        - imports_by_file: dict mapping file_path to list of import dicts
+    """
     ignore_patterns = get_default_ignore_patterns()
     gitignore_patterns = load_gitignore_patterns(root_path)
     all_patterns = ignore_patterns + gitignore_patterns
 
     symbols = []
+    imports_by_file: dict[str, list[dict[str, Any]]] = {}
 
     for file_path in root_path.rglob("*.py"):
         if should_ignore_path(file_path, root_path, all_patterns):
             continue
 
-        file_symbols = parse_file(file_path, root_path)
+        file_symbols, file_imports = parse_file(file_path, root_path)
         symbols.extend(file_symbols)
+        if file_imports:
+            imports_by_file[str(file_path.relative_to(root_path))] = file_imports
 
-    return symbols
+    return symbols, imports_by_file

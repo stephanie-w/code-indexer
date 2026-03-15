@@ -16,6 +16,27 @@ class TextFormatter(OutputFormatter):
             if not data:
                 return "No symbols"
 
+            # Check if it's imports results (has file_path and line_number)
+            if (
+                data
+                and isinstance(data[0], dict)
+                and "file_path" in data[0]
+                and "line_number" in data[0]
+            ):
+                if verbose:
+                    lines = []
+                    for i, imp in enumerate(data, 1):
+                        lines.append(f"{i}. {imp['file_path']}:{imp['line_number']}")
+                        if imp.get("imported_name"):
+                            lines.append(f"   Imported: {imp['imported_name']}")
+                        lines.append("")
+                    return "\n".join(lines)
+                else:
+                    return "\n".join(
+                        f"{i}. {imp['file_path']}:{imp['line_number']}"
+                        for i, imp in enumerate(data, 1)
+                    )
+
             # Check if it's a list of symbol dictionaries
             if data and isinstance(data[0], dict) and "qualified_name" in data[0]:
                 if verbose:
