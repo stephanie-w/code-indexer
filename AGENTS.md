@@ -123,33 +123,34 @@ Before signaling completion, verify:
 - **Interactive Commands**: If a task requires running an interactive CLI or a command that depends on a specific terminal state (like `uv run acp-client`), **request the developer to run it**.
 - **Observational Data**: Ask the developer for specific output or logs if the environment prevents you from seeing them directly.
 
-## 9. Code Indexer MCP Integration
+## 9. Code Indexer Skills & Integration
 
-The project includes a Model Context Protocol (MCP) server for code exploration. Use the `code-indexer-mcp` skill when working with code analysis tasks.
+The project includes symbol-level code exploration tools with skills for both MCP-enabled agents and CLI / non-MCP environments.
+
+### Available Skills:
+- **`code-indexer-mcp`**: For agents with MCP server connectivity.
+  - Skill file: `skills/code-indexer-mcp/SKILL.md`
+  - Transport: `stdio` via `uv run code-indexer server`
+- **`code-indexer-cli`**: For agents operating in non-MCP / CLI mode via command line or `just`.
+  - Skill file: `skills/code-indexer-cli/SKILL.md`
+  - Dedicated Justfile: `skills/code-indexer-cli/justfile`
 
 ### Key Features:
-- **Codebase discovery**: `list_codebases` shows indexed projects with IDs
-- **Symbol search**: `search_symbols` finds classes, functions, methods across codebases
-- **Source retrieval**: `get_symbol_source` gets implementation code
-- **Statistics**: `get_codebase_stats` for database metrics
+- **Codebase discovery**: `list_codebases` / `just list-codebases` shows indexed projects with IDs
+- **Symbol search**: `search_symbols` / `just search` finds classes, functions, methods across codebases
+- **Source retrieval**: `get_symbol_source` / `just get-source` gets implementation code
+- **Import analysis**: `find-imports` / `just find-imports` traces module usages
+- **Statistics**: `get_codebase_stats` / `just db-stats` for database metrics
 
 ### Workflow for Code Exploration:
-1. **Discover**: Always start with `list_codebases` to see what's available
-2. **Search**: Use `search_symbols` with filters (kind, codebase_id, pattern)
-3. **Examine**: Retrieve source with `get_symbol_source` for detailed analysis
-4. **Verify**: Use CLI commands (`code-indexer search`, `code-indexer status`) for validation
+1. **Discover**: Always start with listing codebases to see what's available (`list-codebases`)
+2. **Search**: Use `search` with filters (`kind`, `codebase`, `pattern`)
+3. **Examine**: Retrieve source with `get-source` for detailed analysis
+4. **Trace**: Use `find-imports` to locate module usages across projects
 
-### Agent Integration:
-- The MCP server runs via `uv run code-indexer server` (stdio transport)
-- MCP clients connect via standard input/output
-- Tools are self-describing via `tools/list` call
+### Non-MCP Justfile Usage:
+- `just -f skills/code-indexer-cli/justfile index path="/path/to/project"`
+- `just -f skills/code-indexer-cli/justfile search pattern="pattern" kind="class"`
+- `just -f skills/code-indexer-cli/justfile get-source qualified_name="module.Class.method"`
+- `just -f skills/code-indexer-cli/justfile status`
 
-### Example Use Cases:
-- "Find all classes named X in project Y"
-- "Show me async functions in the codebase"
-- "Get the implementation of module Z"
-- "What codebases are indexed?"
-
-### Skill Location:
-- `/home/stephanie/.claude/skills/code-indexer-mcp/SKILL.md`
-- Load with `skill("code-indexer-mcp")`

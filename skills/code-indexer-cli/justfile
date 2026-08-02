@@ -1,0 +1,39 @@
+# Justfile for code-indexer CLI operations (Non-MCP LLM interface)
+
+set shell := ["bash", "-uc"]
+
+# Show available CLI recipes
+default:
+    @just -f {{justfile()}} --list
+
+# Index a Python codebase path (default: current directory)
+index path="." name="" format="json":
+    uv run code-indexer index "{{path}}" {{ if name != "" { "--name \"" + name + "\"" } else { "" } }} --format {{format}}
+
+# Search symbols across indexed codebases
+search pattern="" kind="" codebase="" limit="50" format="json":
+    uv run code-indexer search {{ if pattern != "" { "\"" + pattern + "\"" } else { "" } }} {{ if kind != "" { "--kind " + kind } else { "" } }} {{ if codebase != "" { "--codebase " + codebase } else { "" } }} --limit {{limit}} --format {{format}}
+
+# Retrieve source code for a symbol by its qualified name
+get-source qualified_name codebase="" format="json":
+    uv run code-indexer get_source "{{qualified_name}}" {{ if codebase != "" { "--codebase " + codebase } else { "" } }} --format {{format}}
+
+# Find all imports of a module across indexed codebases
+find-imports module codebase="" format="json":
+    uv run code-indexer find-imports "{{module}}" {{ if codebase != "" { "--codebase " + codebase } else { "" } }} --format {{format}}
+
+# Show index status and global database summary
+status format="json":
+    uv run code-indexer status --format {{format}}
+
+# List all indexed codebases
+list-codebases format="json":
+    uv run code-indexer codebases list --format {{format}}
+
+# Show detailed information about a codebase
+codebase-info codebase_id format="json":
+    uv run code-indexer codebases info "{{codebase_id}}" --format {{format}}
+
+# Show database table statistics
+db-stats format="json":
+    uv run code-indexer db stats --format {{format}}

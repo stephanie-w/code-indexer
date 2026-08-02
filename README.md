@@ -114,6 +114,37 @@ code-indexer db vacuum
 code-indexer server
 ```
 
+## Agent Skills & Non-MCP Usage
+
+This repository provides dedicated agent skills in the `skills/` directory for AI coding assistants:
+
+1. **MCP Server Integration (`code-indexer-mcp`)**:
+   - Location: [`skills/code-indexer-mcp/SKILL.md`](skills/code-indexer-mcp/SKILL.md)
+   - Use when an AI agent can connect directly via Model Context Protocol (stdio transport).
+
+2. **CLI & Non-MCP Integration (`code-indexer-cli`)**:
+   - Location: [`skills/code-indexer-cli/SKILL.md`](skills/code-indexer-cli/SKILL.md)
+   - Dedicated Justfile: [`skills/code-indexer-cli/justfile`](skills/code-indexer-cli/justfile)
+   - Use when an AI agent operates via command execution and cannot connect to MCP servers. Utilizes `--format json` outputs for reliable parsing.
+
+#### Non-MCP Quick Start with `just`:
+```bash
+# Index a codebase directory
+just -f skills/code-indexer-cli/justfile index path="/path/to/project" name="My Project"
+
+# Search symbols across indexed codebases
+just -f skills/code-indexer-cli/justfile search pattern="my_func" kind="function"
+
+# Retrieve precise source code implementation
+just -f skills/code-indexer-cli/justfile get-source qualified_name="package.module.func"
+
+# Find all occurrences where a module is imported
+just -f skills/code-indexer-cli/justfile find-imports module="pydantic"
+
+# Inspect overall index status & database metrics
+just -f skills/code-indexer-cli/justfile status
+```
+
 ## Output Formats
 
 All commands support `--format text` (default) or `--format json` output formats.
@@ -127,4 +158,5 @@ When filtering by kind, available options are:
 - `variable`
 - `constant`
 - `module`
+
 
