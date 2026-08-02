@@ -143,7 +143,7 @@ release-dry: ci build
 
 # Bump version and tag (patch, minor, or major)
 version-bump level="patch":
-    uv run bumpver update --{{level}} --commit --tag
+    uv version --bump {{level}}
 
 # Publish to the private artifactory
 publish:
