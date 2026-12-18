@@ -10,6 +10,7 @@ from .commands import (
     find_imports_command,
     get_source_command,
     index_command,
+    outline_command,
     search_command,
     status_command,
 )
@@ -26,6 +27,7 @@ def cli() -> None:
 
 
 cli.add_command(index_command, name="index")
+cli.add_command(outline_command, name="outline")
 cli.add_command(search_command, name="search")
 cli.add_command(find_imports_command, name="find-imports")
 cli.add_command(get_source_command, name="get_source")

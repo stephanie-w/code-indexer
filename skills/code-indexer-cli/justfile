@@ -6,6 +6,10 @@ set shell := ["bash", "-uc"]
 default:
     @just -f {{justfile()}} --list
 
+# Outline a Python file's symbols without indexing
+outline file format="text":
+    uv run code-indexer outline "{{file}}" --format {{format}}
+
 # Index a Python codebase path (default: current directory)
 index path="." name="" format="json":
     uv run code-indexer index "{{path}}" {{ if name != "" { "--name \"" + name + "\"" } else { "" } }} --format {{format}}
