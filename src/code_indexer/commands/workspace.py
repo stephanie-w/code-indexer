@@ -69,24 +69,14 @@ def _analyze_workspace(
         size_bytes = stat.st_size
         existing = existing_files.get(relative_path)
 
-        if (
-            existing is not None
-            and existing["mtime"] == mtime
-            and existing["size_bytes"] == size_bytes
-        ):
-            metadata[relative_path] = (
-                mtime,
-                size_bytes,
-                str(existing["content_hash"]),
-            )
-            continue
-
+        # Always hash existing files: mtime and size alone can miss edits that
+        # preserve both (restored timestamps, coarse timestamp resolution).
         content_hash = core_indexer.compute_file_hash(file_path)
         metadata[relative_path] = (mtime, size_bytes, content_hash)
 
         if existing is None or existing["content_hash"] != content_hash:
             changed_paths.append(relative_path)
-        else:
+        elif existing["mtime"] != mtime or existing["size_bytes"] != size_bytes:
             metadata_updates[relative_path] = (mtime, size_bytes)
 
     removed_paths = sorted(set(existing_files) - set(current_paths))
@@ -134,20 +124,26 @@ def refresh_workspace(
         symbols = []
         imports_by_file = {}
 
+    created_codebase = existing_id is None
     if existing_id is None:
         codebase_id = db.add_codebase(root_path, name=name)
     else:
         codebase_id = existing_id
 
-    db.apply_file_changes(
-        codebase_id,
-        file_metadata=metadata,
-        changed_paths=sorted(changed_paths),
-        removed_paths=removed_paths,
-        metadata_updates=metadata_updates,
-        symbols=symbols,
-        imports_by_file=imports_by_file,
-    )
+    try:
+        db.apply_file_changes(
+            codebase_id,
+            file_metadata=metadata,
+            changed_paths=sorted(changed_paths),
+            removed_paths=removed_paths,
+            metadata_updates=metadata_updates,
+            symbols=symbols,
+            imports_by_file=imports_by_file,
+        )
+    except Exception:
+        if created_codebase:
+            db.remove_codebase(codebase_id)
+        raise
 
     return WorkspaceIndexResult(
         codebase_id,

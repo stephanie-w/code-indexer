@@ -1,5 +1,6 @@
 """CLI tests for implicit workspace refresh and explicit selection overrides."""
 
+import os
 from pathlib import Path
 import subprocess
 
@@ -119,6 +120,34 @@ def test_incremental_refresh_observes_new_symbol(
 
     assert second.exit_code == 0, second.output
     assert "refreshed_symbol" in second.output
+
+
+def test_incremental_refresh_detects_same_size_same_mtime_edit(
+    tmp_path: Path,
+    runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = make_repo(
+        tmp_path / "repo",
+        {"app.py": "def old_symbol():\n    return 1\n"},
+    )
+    app_py = repo / "app.py"
+    original_stat = app_py.stat()
+    monkeypatch.chdir(repo)
+    first = runner.invoke(cli, ["search", "old_symbol"])
+    assert first.exit_code == 0, first.output
+
+    app_py.write_text("def new_symbol():\n    return 1\n", encoding="utf-8")
+    os.utime(
+        app_py,
+        ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns),
+    )
+
+    second = runner.invoke(cli, ["search", "new_symbol"])
+
+    assert second.exit_code == 0, second.output
+    assert "new_symbol" in second.output
+    assert "old_symbol" not in second.output
 
 
 def test_unchanged_workspace_does_not_reindex(
@@ -435,6 +464,57 @@ def test_missing_path_is_rejected_without_indexing(
 
     assert result.exit_code != 0
     assert DatabaseManager().list_codebases() == []
+
+
+def test_failed_first_refresh_does_not_register_workspace(
+    tmp_path: Path,
+    runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = make_repo(
+        tmp_path / "repo",
+        {"app.py": "def needle():\n    return 1\n"},
+    )
+    monkeypatch.chdir(repo)
+
+    def fail_index(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("synthetic first refresh failure")
+
+    monkeypatch.setattr(core_indexer, "index_directory", fail_index)
+    result = runner.invoke(cli, ["search", "needle"])
+
+    assert result.exit_code != 0
+    assert "synthetic first refresh failure" in result.output
+    assert DatabaseManager().list_codebases() == []
+
+
+def test_index_command_keeps_explicit_path_and_name_semantics(
+    tmp_path: Path,
+    runner: CliRunner,
+) -> None:
+    repo = make_repo(
+        tmp_path / "repo",
+        {
+            "app.py": "def app_symbol():\n    return 1\n",
+            "sub/nested.py": "def nested_symbol():\n    return 1\n",
+        },
+    )
+
+    first = runner.invoke(cli, ["index", str(repo / "sub"), "--name", "first"])
+    assert first.exit_code == 0, first.output
+    codebases = DatabaseManager().list_codebases()
+    assert [Path(cb["path"]) for cb in codebases] == [(repo / "sub").absolute()]
+    assert codebases[0]["name"] == "first"
+
+    second = runner.invoke(
+        cli,
+        ["index", str(repo / "sub"), "--name", "renamed", "--format", "json"],
+    )
+    assert second.exit_code == 0, second.output
+    codebases = DatabaseManager().list_codebases()
+    assert len(codebases) == 1
+    assert codebases[0]["name"] == "renamed"
+    assert '"symbols_count": 1' in second.output
 
 
 def test_refresh_error_aborts_before_query(
