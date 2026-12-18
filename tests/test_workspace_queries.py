@@ -477,15 +477,81 @@ def test_failed_first_refresh_does_not_register_workspace(
     )
     monkeypatch.chdir(repo)
 
-    def fail_index(*args: object, **kwargs: object) -> None:
-        raise RuntimeError("synthetic first refresh failure")
+    def fail_apply(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("synthetic apply failure")
 
-    monkeypatch.setattr(core_indexer, "index_directory", fail_index)
+    monkeypatch.setattr(DatabaseManager, "apply_file_changes", fail_apply)
     result = runner.invoke(cli, ["search", "needle"])
 
     assert result.exit_code != 0
-    assert "synthetic first refresh failure" in result.output
+    assert "synthetic apply failure" in result.output
     assert DatabaseManager().list_codebases() == []
+
+
+def test_implicit_refresh_skips_symlinks_outside_workspace(
+    tmp_path: Path,
+    runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = make_repo(
+        tmp_path / "repo",
+        {"visible.py": "def visible_symbol():\n    return 1\n"},
+    )
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    secret = outside / "secret.py"
+    secret.write_text("def private_symbol():\n    return 1\n", encoding="utf-8")
+    (repo / "leak.py").symlink_to(secret)
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(cli, ["search", "private_symbol"])
+
+    assert result.exit_code == 0, result.output
+    assert "private_symbol" not in result.output
+    assert "No symbols found." in result.output
+
+
+def test_implicit_refresh_skips_oversized_python_files(
+    tmp_path: Path,
+    runner: CliRunner,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = make_repo(
+        tmp_path / "repo",
+        {
+            "small.py": "def small_symbol():\n    return 1\n",
+            "huge.py": "def huge_symbol():\n    return 1\n" + ("# pad\n" * 20),
+        },
+    )
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(core_indexer, "MAX_INDEXABLE_FILE_SIZE_BYTES", 64)
+
+    oversized = runner.invoke(cli, ["search", "huge_symbol"])
+    assert oversized.exit_code == 0, oversized.output
+    assert "huge_symbol" not in oversized.output
+    assert "No symbols found." in oversized.output
+
+    normal = runner.invoke(cli, ["search", "small_symbol"])
+    assert normal.exit_code == 0, normal.output
+    assert "small_symbol" in normal.output
+
+
+def test_compute_file_hash_streams_in_chunks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sample = tmp_path / "sample.py"
+    sample.write_bytes(b"abc")
+
+    def fail_read_bytes(self: Path) -> bytes:
+        raise AssertionError("compute_file_hash should not read the whole file")
+
+    monkeypatch.setattr(Path, "read_bytes", fail_read_bytes)
+
+    assert (
+        core_indexer.compute_file_hash(sample)
+        == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    )
 
 
 def test_index_command_keeps_explicit_path_and_name_semantics(

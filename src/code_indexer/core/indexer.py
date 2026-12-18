@@ -2,12 +2,18 @@ import ast
 from collections.abc import Iterator
 import fnmatch
 import hashlib
+import logging
 import os
 from pathlib import Path
 from typing import Any
 
 from ..models import ParameterInfo, Symbol, SymbolKind
 
+
+logger = logging.getLogger("code-indexer")
+
+MAX_INDEXABLE_FILE_SIZE_BYTES = 5 * 1024 * 1024
+HASH_CHUNK_SIZE_BYTES = 64 * 1024
 
 DEFAULT_IGNORE_PATTERNS = [
     ".git",
@@ -345,22 +351,50 @@ def extract_imports(tree: ast.Module) -> list[dict[str, Any]]:
 
 
 def discover_python_files(root_path: Path) -> list[Path]:
-    """Discover non-ignored Python files beneath a workspace root."""
+    """Discover non-ignored, in-workspace Python files beneath a root."""
     ignore_patterns = get_default_ignore_patterns()
     gitignore_patterns = load_gitignore_patterns(root_path)
     all_patterns = ignore_patterns + gitignore_patterns
+    resolved_root = root_path.resolve()
 
     files = []
     for file_path in root_path.rglob("*.py"):
         if should_ignore_path(file_path, root_path, all_patterns):
+            continue
+        if file_path.is_symlink():
+            logger.warning("Skipping symlinked Python file: %s", file_path)
+            continue
+        try:
+            resolved_path = file_path.resolve(strict=True)
+        except OSError:
+            logger.warning("Skipping unreadable Python file: %s", file_path)
+            continue
+        if not resolved_path.is_relative_to(resolved_root):
+            logger.warning("Skipping Python file outside workspace: %s", file_path)
+            continue
+        try:
+            file_size = resolved_path.stat().st_size
+        except OSError:
+            logger.warning("Skipping unreadable Python file: %s", file_path)
+            continue
+        if file_size > MAX_INDEXABLE_FILE_SIZE_BYTES:
+            logger.warning(
+                "Skipping oversized Python file (%d bytes): %s",
+                file_size,
+                file_path,
+            )
             continue
         files.append(file_path)
     return sorted(files)
 
 
 def compute_file_hash(file_path: Path) -> str:
-    """Compute a content hash for a file using its raw bytes."""
-    return hashlib.sha256(file_path.read_bytes()).hexdigest()
+    """Compute a content hash for a file by streaming raw bytes."""
+    digest = hashlib.sha256()
+    with file_path.open("rb") as handle:
+        while chunk := handle.read(HASH_CHUNK_SIZE_BYTES):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def index_directory(
