@@ -25,6 +25,19 @@ uv pip install -e .
 
 ## Usage
 
+### Default Workspace Behavior
+
+`search`, `get_source`, and `find-imports` default to the current workspace when no
+codebase selector is provided. They resolve the active git worktree root from the
+current working directory (cwd), automatically index it on first use, and
+incrementally refresh changed, added, or deleted files before querying. Outside a
+git worktree, the current directory itself is used as the workspace.
+
+Use `--path <dir>` to target a different workspace directory from any working
+directory. Explicit selections bypass implicit workspace refresh: `--codebase <id>`
+queries only the named codebase, and `--all` queries all previously indexed
+codebases. Combining `--path` with `--codebase` or `--all` is a usage error.
+
 ### Indexing a Codebase
 
 ```bash
@@ -37,9 +50,16 @@ code-indexer index /path/to/python/project --verbose
 ### Searching Symbols
 
 ```bash
-# Search all codebases
+# Implicitly resolve, refresh, and search the current workspace
 code-indexer search "function_name"
 code-indexer search "class_name"
+
+# Search a specific workspace from another directory
+code-indexer search "function_name" --path /path/to/project
+
+# Query explicit codebases (bypasses implicit workspace refresh)
+code-indexer search "function_name" --codebase <codebase_id>
+code-indexer search "function_name" --all
 
 # Filter by kind
 code-indexer search --kind function
@@ -62,8 +82,19 @@ code-indexer search "function" --format json
 ```bash
 code-indexer get_source module.ClassName.method_name
 code-indexer get_source module.function_name
+code-indexer get_source function_name --path /path/to/project
 code-indexer get_source function_name --codebase <codebase_id>
+code-indexer get_source function_name --all
 code-indexer get_source function_name --format json
+```
+
+### Finding Imports
+
+```bash
+code-indexer find-imports pydantic
+code-indexer find-imports pydantic --path /path/to/project
+code-indexer find-imports pydantic --codebase <codebase_id>
+code-indexer find-imports pydantic --all
 ```
 
 ### Checking Status

@@ -10,6 +10,7 @@ from ..formatters.base import FormatterContext
 from ..formatters.json_fmt import JSONFormatter
 from ..formatters.text import TextFormatter
 from ..persistence import DatabaseManager
+from .workspace import resolve_query_codebases
 
 
 logger = logging.getLogger("code-indexer")
@@ -59,7 +60,24 @@ def retrieve_symbol_source(symbol: dict, codebase_root: Path) -> str:
     "-c",
     "codebase_id",
     type=str,
-    help="Codebase ID (default: search across all codebases)",
+    help="Explicit codebase ID; bypasses implicit workspace refresh",
+)
+@click.option(
+    "--all",
+    "-a",
+    "all_codebases",
+    is_flag=True,
+    default=False,
+    help="Search all indexed codebases; bypasses implicit workspace refresh",
+)
+@click.option(
+    "--path",
+    type=click.Path(exists=True, file_okay=False, dir_okay=True, path_type=Path),
+    default=None,
+    help=(
+        "Workspace directory to resolve and refresh instead of the current "
+        "working directory (cwd). Cannot be combined with --codebase or --all."
+    ),
 )
 @click.option(
     "--format",
@@ -72,14 +90,29 @@ def retrieve_symbol_source(symbol: dict, codebase_root: Path) -> str:
 def get_source_command(
     qualified_name: str,
     codebase_id: str | None,
+    all_codebases: bool,
+    path: Path | None,
     format: str,
     verbose: bool,
 ) -> None:
-    """Retrieve source code for a symbol by its qualified name."""
+    """Retrieve source code for a symbol by its qualified name.
+
+    By default, resolves the current git worktree/workspace (cwd) and
+    incrementally refreshes changed files when no codebase selector is given.
+    Explicit selectors (--codebase or --all) bypass implicit workspace refresh.
+    """
     db = DatabaseManager()
+    explicit_ids = (codebase_id,) if codebase_id is not None else ()
+    resolved_ids = resolve_query_codebases(
+        db,
+        codebase_ids=explicit_ids,
+        all_codebases=all_codebases,
+        path=path,
+    )
+    target_codebase_id = resolved_ids[0] if resolved_ids else None
 
     # Find the symbol
-    symbol = get_symbol_by_qualified_name(db, qualified_name, codebase_id)
+    symbol = get_symbol_by_qualified_name(db, qualified_name, target_codebase_id)
     if not symbol:
         click.echo(f"Symbol not found: {qualified_name}", err=True)
         return
