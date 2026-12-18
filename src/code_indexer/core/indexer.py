@@ -5,6 +5,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+import stat
 from typing import Any
 
 from ..models import ParameterInfo, Symbol, SymbolKind
@@ -373,10 +374,14 @@ def discover_python_files(root_path: Path) -> list[Path]:
             logger.warning("Skipping Python file outside workspace: %s", file_path)
             continue
         try:
-            file_size = resolved_path.stat().st_size
+            file_stat = resolved_path.stat()
         except OSError:
             logger.warning("Skipping unreadable Python file: %s", file_path)
             continue
+        if not stat.S_ISREG(file_stat.st_mode):
+            logger.warning("Skipping non-regular Python path: %s", file_path)
+            continue
+        file_size = file_stat.st_size
         if file_size > MAX_INDEXABLE_FILE_SIZE_BYTES:
             logger.warning(
                 "Skipping oversized Python file (%d bytes): %s",
