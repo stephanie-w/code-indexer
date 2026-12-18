@@ -47,6 +47,30 @@ code-indexer index /path/to/python/project --format json
 code-indexer index /path/to/python/project --verbose
 ```
 
+### Outlining a File
+
+`outline` parses a Python file directly with AST, with no indexing or database
+access, and prints a compact skeleton of top-level classes/functions and direct
+methods with line ranges and signatures:
+
+```bash
+code-indexer outline path/to/module.py
+code-indexer outline path/to/module.py --format text
+code-indexer outline path/to/module.py --format json
+```
+
+Text output starts with `<path> (<line_count> lines)`, followed by
+`L<start>-<end> <signature>` lines indented two spaces for top-level symbols
+and four spaces for methods. Decorated symbols start at their first decorator
+line. JSON output is one object with `path`, `line_count`, and `symbols`; each
+symbol has `kind` (`class`, `method`, or `function`), `name`, `signature`,
+`line_start`, `line_end`, `is_async`, `decorators`, and `parent_class`.
+
+Errors exit with code 1 and empty stdout: missing files print
+`Error: file not found: <file>` to stderr, unreadable/undecodable files print
+`Error: cannot read <file>: <reason>`, and syntax errors print
+`Error: cannot parse <file>: <reason>`.
+
 ### Searching Symbols
 
 ```bash
@@ -160,6 +184,9 @@ This repository provides dedicated agent skills in the `skills/` directory for A
 
 #### Non-MCP Quick Start with `just`:
 ```bash
+# Outline a file before reading targeted slices
+just -f skills/code-indexer-cli/justfile outline file="src/module.py"
+
 # Index a codebase directory
 just -f skills/code-indexer-cli/justfile index path="/path/to/project" name="My Project"
 
