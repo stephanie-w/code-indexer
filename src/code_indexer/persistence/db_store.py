@@ -406,6 +406,178 @@ class DatabaseManager:
             columns = [desc[0] for desc in cursor.description]
             return dict(zip(columns, row))
 
+    def get_codebase_by_path(self, path: Path) -> dict[str, Any] | None:
+        """Get details for the codebase registered at a filesystem path."""
+        normalized_path = str(path.absolute())
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT id, name, path, indexed_at, file_count, symbol_count
+                FROM codebases
+                WHERE path = ?
+            """,
+                (normalized_path,),
+            )
+
+            row = cursor.fetchone()
+            if not row:
+                return None
+
+            columns = [desc[0] for desc in cursor.description]
+            return dict(zip(columns, row))
+
+    def get_codebase_files(self, codebase_id: str) -> dict[str, dict[str, Any]]:
+        """Return indexed file metadata keyed by relative path."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT relative_path, mtime, size_bytes, content_hash, symbol_count
+                FROM files
+                WHERE codebase_id = ?
+            """,
+                (codebase_id,),
+            )
+
+            columns = [desc[0] for desc in cursor.description]
+            return {row[0]: dict(zip(columns, row)) for row in cursor.fetchall()}
+
+    def apply_file_changes(
+        self,
+        codebase_id: str,
+        *,
+        file_metadata: dict[str, tuple[float, int, str]],
+        changed_paths: list[str],
+        removed_paths: list[str],
+        metadata_updates: dict[str, tuple[float, int]],
+        symbols: list[Symbol],
+        imports_by_file: dict[str, list[dict[str, Any]]],
+    ) -> None:
+        """Apply an incremental set of file changes to a codebase."""
+        symbols_by_file: dict[str, list[Symbol]] = {}
+        for symbol in symbols:
+            symbols_by_file.setdefault(symbol.file_path, []).append(symbol)
+
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute("BEGIN")
+            try:
+                for relative_path in removed_paths:
+                    cursor.execute(
+                        "DELETE FROM files WHERE codebase_id = ? AND relative_path = ?",
+                        (codebase_id, relative_path),
+                    )
+
+                for relative_path in changed_paths:
+                    cursor.execute(
+                        "DELETE FROM files WHERE codebase_id = ? AND relative_path = ?",
+                        (codebase_id, relative_path),
+                    )
+
+                    mtime, size_bytes, content_hash = file_metadata[relative_path]
+                    file_symbols = symbols_by_file.get(relative_path, [])
+                    cursor.execute(
+                        """
+                        INSERT INTO files (
+                            codebase_id, relative_path, mtime, size_bytes,
+                            content_hash, symbol_count
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        RETURNING id
+                    """,
+                        (
+                            codebase_id,
+                            relative_path,
+                            mtime,
+                            size_bytes,
+                            content_hash,
+                            len(file_symbols),
+                        ),
+                    )
+
+                    result = cursor.fetchone()
+                    if not result:
+                        raise RuntimeError(f"Failed to insert file: {relative_path}")
+                    file_id = result[0]
+
+                    if file_symbols:
+                        symbol_rows = [
+                            self._symbol_to_db_row(symbol, codebase_id, file_id)
+                            for symbol in file_symbols
+                        ]
+                        cursor.executemany(
+                            """
+                            INSERT OR IGNORE INTO symbols (
+                                codebase_id, file_id, qualified_name, name, kind,
+                                signature, return_annotation, is_async, is_private,
+                                parent_class, base_classes, summary, docstring,
+                                parameters, decorators, file_path, byte_start,
+                                byte_end, line_end, content_hash
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                            symbol_rows,
+                        )
+
+                    file_imports = imports_by_file.get(relative_path, [])
+                    if file_imports:
+                        import_rows = [
+                            (
+                                codebase_id,
+                                file_id,
+                                imp["imported_module"],
+                                imp.get("imported_name"),
+                                imp["line_number"],
+                            )
+                            for imp in file_imports
+                        ]
+                        cursor.executemany(
+                            """
+                            INSERT OR IGNORE INTO imports (
+                                codebase_id, file_id, imported_module, imported_name, line_number
+                            )
+                            VALUES (?, ?, ?, ?, ?)
+                        """,
+                            import_rows,
+                        )
+
+                for relative_path, (mtime, size_bytes) in metadata_updates.items():
+                    cursor.execute(
+                        """
+                        UPDATE files
+                        SET mtime = ?, size_bytes = ?
+                        WHERE codebase_id = ? AND relative_path = ?
+                    """,
+                        (mtime, size_bytes, codebase_id, relative_path),
+                    )
+
+                cursor.execute(
+                    """
+                    SELECT COUNT(*), COALESCE(SUM(symbol_count), 0)
+                    FROM files
+                    WHERE codebase_id = ?
+                """,
+                    (codebase_id,),
+                )
+                counts = cursor.fetchone()
+                file_count = counts[0] if counts else 0
+                symbol_count = counts[1] if counts else 0
+
+                cursor.execute(
+                    """
+                    UPDATE codebases
+                    SET file_count = ?, symbol_count = ?, indexed_at = ?
+                    WHERE id = ?
+                """,
+                    (file_count, symbol_count, datetime.now(), codebase_id),
+                )
+
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+
     def remove_codebase(self, codebase_id: str) -> bool:
         """Remove a codebase and all its symbols from the database.
 

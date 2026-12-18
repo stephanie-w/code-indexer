@@ -344,27 +344,47 @@ def extract_imports(tree: ast.Module) -> list[dict[str, Any]]:
     return imports
 
 
+def discover_python_files(root_path: Path) -> list[Path]:
+    """Discover non-ignored Python files beneath a workspace root."""
+    ignore_patterns = get_default_ignore_patterns()
+    gitignore_patterns = load_gitignore_patterns(root_path)
+    all_patterns = ignore_patterns + gitignore_patterns
+
+    files = []
+    for file_path in root_path.rglob("*.py"):
+        if should_ignore_path(file_path, root_path, all_patterns):
+            continue
+        files.append(file_path)
+    return sorted(files)
+
+
+def compute_file_hash(file_path: Path) -> str:
+    """Compute a content hash for a file using its raw bytes."""
+    return hashlib.sha256(file_path.read_bytes()).hexdigest()
+
+
 def index_directory(
     root_path: Path,
+    files: list[Path] | None = None,
 ) -> tuple[list[Symbol], dict[str, list[dict[str, Any]]]]:
-    """Index all Python files in a directory recursively.
+    """Index Python files in a directory recursively.
+
+    Args:
+        root_path: Workspace root used for relative paths and ignore rules.
+        files: Optional explicit files to parse (already discovered). When
+            omitted, all non-ignored Python files under root_path are parsed.
 
     Returns:
         Tuple of (symbols, imports_by_file)
         - symbols: list of Symbol objects
         - imports_by_file: dict mapping file_path to list of import dicts
     """
-    ignore_patterns = get_default_ignore_patterns()
-    gitignore_patterns = load_gitignore_patterns(root_path)
-    all_patterns = ignore_patterns + gitignore_patterns
+    target_files = files if files is not None else discover_python_files(root_path)
 
     symbols = []
     imports_by_file: dict[str, list[dict[str, Any]]] = {}
 
-    for file_path in root_path.rglob("*.py"):
-        if should_ignore_path(file_path, root_path, all_patterns):
-            continue
-
+    for file_path in target_files:
         file_symbols, file_imports = parse_file(file_path, root_path)
         symbols.extend(file_symbols)
         if file_imports:

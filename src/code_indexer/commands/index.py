@@ -4,13 +4,12 @@ import time
 
 import click
 
-from ..core.indexer import index_directory
 from ..formatters.base import FormatterContext, OutputFormatter
 from ..formatters.json_fmt import JSONFormatter
 from ..formatters.text import TextFormatter
-from ..models import Index
 from ..persistence import DatabaseManager
-from ..utils import format_duration, validate_directory_path
+from ..utils import validate_directory_path
+from .workspace import refresh_workspace
 
 
 logger = logging.getLogger("code-indexer")
@@ -35,12 +34,10 @@ def index_command(path: Path, name: str | None, format: str, verbose: bool) -> N
 
     click.echo(f"Indexing codebase at {path}...")
 
-    symbols, imports_by_file = index_directory(path)
-
-    # Store in database
     db = DatabaseManager()
-    codebase_id = db.add_codebase(path, name=name)
-    db.update_symbols(codebase_id, symbols, imports_by_file)
+    result = refresh_workspace(path, db, name=name)
+    codebase_id = result.codebase_id
+    symbols = result.symbols
 
     duration = time.time() - start_time
 

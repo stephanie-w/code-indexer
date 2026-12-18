@@ -1,7 +1,7 @@
 """Search command for code indexer."""
 
 import logging
-from typing import Optional
+from pathlib import Path
 
 import click
 
@@ -10,6 +10,7 @@ from ..formatters.json_fmt import JSONFormatter
 from ..formatters.text import TextFormatter
 from ..models import SymbolKind
 from ..persistence import DatabaseManager
+from .workspace import resolve_query_codebases
 
 
 logger = logging.getLogger("code-indexer")
@@ -28,14 +29,25 @@ logger = logging.getLogger("code-indexer")
     "-c",
     "codebase_ids",
     multiple=True,
-    help="Codebase ID(s) to search (can be used multiple times)",
+    help="Explicit codebase ID(s) to search; bypasses implicit workspace refresh",
 )
 @click.option(
     "--all-codebases",
+    "--all",
     "-a",
+    "all_codebases",
     is_flag=True,
     default=False,
-    help="Search all codebases (default: search all)",
+    help="Search all indexed codebases; bypasses implicit workspace refresh",
+)
+@click.option(
+    "--path",
+    type=click.Path(exists=True, file_okay=False, dir_okay=True, path_type=Path),
+    default=None,
+    help=(
+        "Workspace directory to resolve and refresh instead of the current "
+        "working directory (cwd). Cannot be combined with --codebase or --all."
+    ),
 )
 @click.option(
     "--async/--no-async",
@@ -69,22 +81,26 @@ def search_command(
     kind: str | None,
     codebase_ids: tuple[str, ...],
     all_codebases: bool,
+    path: Path | None,
     is_async: bool | None,
     is_private: bool | None,
     limit: int,
     format: str,
     verbose: bool,
 ) -> None:
-    """Search symbols across indexed codebases."""
-    db = DatabaseManager()
+    """Search symbols.
 
-    # Determine codebase filter
-    target_codebase_ids: list[str] | None = None
-    if codebase_ids:
-        target_codebase_ids = list(codebase_ids)
-    elif not all_codebases:
-        # Default: search all codebases
-        pass
+    By default, resolves the current git worktree/workspace (cwd) and
+    incrementally refreshes changed files when no codebase selector is given.
+    Explicit selectors (--codebase or --all) bypass implicit workspace refresh.
+    """
+    db = DatabaseManager()
+    target_codebase_ids = resolve_query_codebases(
+        db,
+        codebase_ids=codebase_ids,
+        all_codebases=all_codebases,
+        path=path,
+    )
 
     # Convert kind string to SymbolKind enum
     kind_enum: SymbolKind | None = None
