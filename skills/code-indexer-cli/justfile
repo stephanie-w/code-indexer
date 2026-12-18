@@ -8,36 +8,36 @@ default:
 
 # Outline a Python file's symbols without indexing
 outline file format="text":
-    uv run code-indexer outline "{{file}}" --format {{format}}
+    uv run code-indexer outline {{quote(file)}} --format {{quote(format)}}
 
 # Index a Python codebase path (default: current directory)
 index path="." name="" format="json":
-    uv run code-indexer index "{{path}}" {{ if name != "" { "--name \"" + name + "\"" } else { "" } }} --format {{format}}
+    uv run code-indexer index {{quote(path)}} {{ if name != "" { "--name " + quote(name) } else { "" } }} --format {{quote(format)}}
 
 # Search symbols across indexed codebases
 search pattern="" kind="" codebase="" limit="50" format="json":
-    uv run code-indexer search {{ if pattern != "" { "\"" + pattern + "\"" } else { "" } }} {{ if kind != "" { "--kind " + kind } else { "" } }} {{ if codebase != "" { "--codebase " + codebase } else { "" } }} --limit {{limit}} --format {{format}}
+    uv run code-indexer search {{ if pattern != "" { quote(pattern) } else { "" } }} {{ if kind != "" { "--kind " + quote(kind) } else { "" } }} {{ if codebase != "" { "--codebase " + quote(codebase) } else { "" } }} --limit {{quote(limit)}} --format {{quote(format)}}
 
 # Retrieve source code for a symbol by its qualified name
 get-source qualified_name codebase="" format="json":
-    uv run code-indexer get_source "{{qualified_name}}" {{ if codebase != "" { "--codebase " + codebase } else { "" } }} --format {{format}}
+    uv run code-indexer get_source {{quote(qualified_name)}} {{ if codebase != "" { "--codebase " + quote(codebase) } else { "" } }} --format {{quote(format)}}
 
 # Find all imports of a module across indexed codebases
 find-imports module codebase="" format="json":
-    uv run code-indexer find-imports "{{module}}" {{ if codebase != "" { "--codebase " + codebase } else { "" } }} --format {{format}}
+    uv run code-indexer find-imports {{quote(module)}} {{ if codebase != "" { "--codebase " + quote(codebase) } else { "" } }} --format {{quote(format)}}
 
 # Show index status and global database summary
 status format="json":
-    uv run code-indexer status --format {{format}}
+    uv run code-indexer status --format {{quote(format)}}
 
 # List all indexed codebases
 list-codebases format="json":
-    uv run code-indexer codebases list --format {{format}}
+    uv run code-indexer codebases list --format {{quote(format)}}
 
 # Show detailed information about a codebase
 codebase-info codebase_id format="json":
-    uv run code-indexer codebases info "{{codebase_id}}" --format {{format}}
+    uv run code-indexer codebases info {{quote(codebase_id)}} --format {{quote(format)}}
 
 # Show database table statistics
 db-stats format="json":
-    uv run code-indexer db stats --format {{format}}
+    uv run code-indexer db stats --format {{quote(format)}}

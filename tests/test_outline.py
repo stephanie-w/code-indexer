@@ -301,7 +301,7 @@ def test_skill_justfile_and_readme_document_outline():
     readme = Path("README.md").read_text(encoding="utf-8")
 
     assert 'outline file format="text"' in justfile
-    assert 'uv run code-indexer outline "{{file}}" --format {{format}}' in justfile
+    assert "uv run code-indexer outline {{quote(file)}} --format {{quote(format)}}" in justfile
     assert "outline" in readme
     assert "Error: file not found:" in readme
     assert "Error: cannot parse" in readme
