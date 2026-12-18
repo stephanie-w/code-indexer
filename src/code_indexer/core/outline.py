@@ -70,11 +70,44 @@ def _decorators(node: ast.ClassDef | FunctionNode) -> list[str]:
     return [ast.unparse(decorator) for decorator in node.decorator_list]
 
 
+def _unwrap_annotated(expr: ast.expr | None) -> ast.expr | None:
+    """Collapse ``Annotated[T, ...]`` (and ``typing.Annotated[T, ...]``) to ``T``."""
+    if expr is None:
+        return None
+    if isinstance(expr, ast.Subscript):
+        value = expr.value
+        is_annotated = (isinstance(value, ast.Name) and value.id == "Annotated") or (
+            isinstance(value, ast.Attribute) and value.attr == "Annotated"
+        )
+        if is_annotated and isinstance(expr.slice, ast.Tuple) and expr.slice.elts:
+            return _unwrap_annotated(expr.slice.elts[0])
+    return expr
+
+
+def _compact_arg(arg: ast.arg) -> ast.arg:
+    return ast.arg(arg=arg.arg, annotation=_unwrap_annotated(arg.annotation))
+
+
+def _compact_arguments(args: ast.arguments) -> ast.arguments:
+    return ast.arguments(
+        posonlyargs=[_compact_arg(a) for a in args.posonlyargs],
+        args=[_compact_arg(a) for a in args.args],
+        vararg=_compact_arg(args.vararg) if args.vararg is not None else None,
+        kwonlyargs=[_compact_arg(a) for a in args.kwonlyargs],
+        kw_defaults=list(args.kw_defaults),
+        kwarg=_compact_arg(args.kwarg) if args.kwarg is not None else None,
+        defaults=list(args.defaults),
+    )
+
+
 def _function_signature(node: FunctionNode) -> str:
     prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
-    signature = f"{prefix} {node.name}({ast.unparse(node.args)})"
+    compact_args = _compact_arguments(node.args)
+    signature = f"{prefix} {node.name}({ast.unparse(compact_args)})"
     if node.returns is not None:
-        signature += f" -> {ast.unparse(node.returns)}"
+        ret = _unwrap_annotated(node.returns)
+        if ret is not None:
+            signature += f" -> {ast.unparse(ret)}"
     return signature
 
 

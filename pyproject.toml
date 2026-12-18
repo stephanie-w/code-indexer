@@ -7,7 +7,7 @@ requires-python = ">=3.14"
 dependencies = [
     "aiosqlite>=0.22.1",
     "click>=8.3.1",
-    "mcp>=1.26.0",
+    "mcp>=1.26.0,<2",
     "pydantic>=2.12.5",
     "xdg-base-dirs>=6.0.2",
 ]

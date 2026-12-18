@@ -14,7 +14,6 @@ from .commands import (
     search_command,
     status_command,
 )
-from .server import run_server
 
 
 @click.group(
@@ -39,6 +38,8 @@ cli.add_command(db_group, name="db")
 @cli.command()
 def server() -> None:
     """Start the MCP server (stdio)."""
+    from .server import run_server
+
     try:
         asyncio.run(run_server())
     except KeyboardInterrupt:

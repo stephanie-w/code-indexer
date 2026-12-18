@@ -39,6 +39,9 @@ DEFAULT_IGNORE_PATTERNS = [
     ".idea",
     ".vscode",
     ".pyright",
+    ".worktrees",
+    ".local",
+    ".cache",
 ]
 
 

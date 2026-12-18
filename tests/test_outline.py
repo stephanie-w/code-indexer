@@ -305,3 +305,16 @@ def test_skill_justfile_and_readme_document_outline():
     assert "outline" in readme
     assert "Error: file not found:" in readme
     assert "Error: cannot parse" in readme
+
+
+def test_outline_unwraps_annotated_metadata():
+    from code_indexer.core.outline import build_outline
+
+    source = (
+        "from typing import Annotated\n"
+        "def cmd(x: Annotated[int | None, Option('--x', help='long help')]=None) -> Annotated[str, 'meta']:\n"
+        "    return ''\n"
+    )
+    outline = build_outline("cli.py", source)
+    assert len(outline.symbols) == 1
+    assert outline.symbols[0].signature == "def cmd(x: int | None=None) -> str"

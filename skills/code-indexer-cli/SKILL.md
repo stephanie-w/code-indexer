@@ -1,48 +1,52 @@
 ---
 name: code-indexer-cli
-description: Compact CLI and Just recipes for outlining, searching, and retrieving Python symbols without MCP.
+description: Compact CLI for outlining, searching, and retrieving source symbols without MCP.
 ---
 
 # Code Indexer CLI
 
-Use `uv run code-indexer <command>` or the dedicated recipes:
-`just -f skills/code-indexer-cli/justfile <recipe>`.
+**Rule:** When exploring the codebase, ALWAYS prefer `code-indexer` over `rg`
+or full-file `read` to minimize token usage:
+- Run `code-indexer outline <file>` BEFORE reading any large source file.
+- Run `code-indexer search <pattern>` to locate classes/functions/methods across
+  the repository instead of grepping for `def ` / `class `.
+- Run `code-indexer get_source <qualified_name>` to fetch a single symbol's
+  exact implementation instead of reading surrounding lines.
+
+`search`, `get_source`, and `find-imports` default to the current working
+directory and automatically index or incrementally refresh modified files.
 Pass `--format json` for structured output; `outline` defaults to compact text.
 
 ## First Step: Outline Large Files
 
-Before windowed reads of a large file, run `outline` to inspect its structure
-statelessly (no index or database required):
+Before windowed reads of a large source file, run `outline` to inspect its
+structure statelessly (no index or database required):
 
 ```bash
-uv run code-indexer outline path/to/file.py
-uv run code-indexer outline path/to/file.py --format json
-just -f skills/code-indexer-cli/justfile outline file="path/to/file.py"
+code-indexer outline path/to/file
+code-indexer outline path/to/file --format json
 ```
 
-It prints line ranges and signatures for top-level classes, functions, and
-direct methods. Use the ranges to pick a focused read or `get_source` slice.
+It prints line ranges and signatures for top-level symbols and direct methods.
+Use the ranges to pick a focused read or `get_source` slice.
 
 ## Commands
 
-| Command | Just recipe | Purpose |
-| --- | --- | --- |
-| `outline <file> [-f json]` | `outline file=...` | File skeleton with line ranges |
-| `index <path> [--name N]` | `index path=... name=...` | Parse and store symbols/imports |
-| `codebases list` | `list-codebases` | Show indexed codebases and IDs |
-| `codebases info <id>` | `codebase-info codebase_id=...` | Show codebase details |
-| `search [pattern]` | `search pattern=... kind=...` | Find symbols across codebases |
-| `get_source <qualified_name>` | `get-source qualified_name=...` | Retrieve symbol source |
-| `find-imports <module>` | `find-imports module=...` | Trace module imports |
-| `status` / `db stats` | `status` / `db-stats` | Inspect index coverage |
+| Command | Purpose |
+| --- | --- |
+| `code-indexer outline <file> [-f json]` | File skeleton with line ranges (stateless) |
+| `code-indexer search [pattern]` | Find symbols in cwd (auto-indexes/refreshes) |
+| `code-indexer get_source <qualified_name>` | Retrieve exact symbol source in cwd |
+| `code-indexer find-imports <module>` | Trace module imports in cwd |
+| `code-indexer index [path] [--name N]` | Explicitly index a path (optional) |
+| `code-indexer status` | Inspect index coverage |
 
 Common `search` filters: `--kind class|function|method`, `--codebase <id>`,
 `--async` / `--no-async`, `--private` / `--no-private`, `--limit N`.
 
 ## Workflow
 
-1. **Outline** the target file to see structure and line ranges.
-2. **Read** a targeted slice, or **index** the repository if cross-file search is needed.
-3. **List** codebases to obtain `codebase_id`s for indexed queries.
-4. **Search** by pattern/kind, then **get_source** the matching `qualified_name`.
-5. **Trace** dependencies with **find-imports**.
+1. **Outline** large target files before reading slices of them.
+2. **Search** by symbol pattern or `--kind` to locate definitions across the repo.
+3. **Retrieve** only the needed symbol via `get_source <qualified_name>`.
+4. **Trace** callers/dependencies via `find-imports <module>`.
