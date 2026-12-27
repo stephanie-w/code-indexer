@@ -28,6 +28,7 @@ code-indexer outline path/to/file --format json
 code-indexer outline path/to/file --max-sig-chars 80
 code-indexer outline path/to/file --scope code
 code-indexer outline path/to/file --diff HEAD~1
+code-indexer outline --diff HEAD~1 --scope code
 ```
 
 It prints line ranges and signatures for top-level symbols and direct methods.
@@ -36,14 +37,18 @@ It prints line ranges and signatures for top-level symbols and direct methods.
 mismatch exits `0` with an empty outline (header only in text, `"symbols": []`
 in JSON). `--diff <ref>` filters to symbols overlapping changed lines in
 `<ref>...HEAD` (keeping enclosing class headers); no matches exit `0` with an
-empty outline, and git errors exit `1`. Use the ranges to pick a focused read or
-`get_source` slice.
+empty outline, and git errors exit `1`. With `--diff <ref>` and no `FILE`, it
+auto-discovers changed `.py` files (skipping deleted/non-Python files), applies
+`--scope` per file, and prints blank-line separated text (empty when nothing
+matches) or a JSON array (`[]` when nothing matches). Omitting both `FILE` and
+`--diff` is a usage error (exit `2`); single-file JSON stays one object. Use the
+ranges to pick a focused read or `get_source` slice.
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `code-indexer outline <file> [-f json] [--max-sig-chars N] [--scope S] [--diff REF]` | File skeleton with line ranges (stateless) |
+| `code-indexer outline [file] [-f json] [--max-sig-chars N] [--scope S] [--diff REF]` | File skeleton or changed-file outlines (stateless) |
 | `code-indexer search [pattern]` | Find symbols in cwd (auto-indexes/refreshes) |
 | `code-indexer get_source <qualified_name>` | Retrieve exact symbol source in cwd |
 | `code-indexer find-imports <module>` | Trace module imports in cwd |
