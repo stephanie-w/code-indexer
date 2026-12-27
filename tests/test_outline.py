@@ -711,13 +711,15 @@ def test_outline_validation_runs_before_scope_filter(
 def test_outline_scope_help_and_docs():
     readme = Path("README.md").read_text(encoding="utf-8")
     skill = Path("skills/code-indexer-cli/SKILL.md").read_text(encoding="utf-8")
-    combined = readme + skill
 
-    assert "--scope" in combined
-    for value in ("all", "code", "tests"):
-        assert value in combined
-    assert "mismatch" in combined.lower() or "empty outline" in combined.lower()
-    assert "tests/" in combined or "test file" in combined.lower()
+    for doc in (readme, skill):
+        assert "--scope" in doc
+        for value in ("all", "code", "tests"):
+            assert value in doc
+        assert "mismatch" in doc.lower() or "empty outline" in doc.lower()
+        assert (
+            "tests/" in doc or "test-file" in doc.lower() or "test file" in doc.lower()
+        )
 
 
 def test_outline_help_documents_scope(runner):
@@ -1400,3 +1402,46 @@ def test_outline_help_and_docs_auto_discovery(runner):
     assert "[Outline, ...]" in combined or "JSON array" in combined
     assert len(skill.splitlines()) <= 70
     assert len(skill.split()) <= 450
+
+
+def test_outline_diff_handles_git_timeout(runner, monkeypatch):
+    from code_indexer.commands import outline as outline_cmd
+
+    def _timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(
+            cmd=args[0], timeout=outline_cmd._GIT_TIMEOUT_SECONDS
+        )
+
+    monkeypatch.setattr(outline_cmd.subprocess, "run", _timeout)
+
+    result = runner.invoke(cli, ["outline", "--diff", "HEAD~1"])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error: git command timed out after ")
+
+
+def test_outline_diff_passes_no_textconv_and_timeout(tmp_path, runner, monkeypatch):
+    from code_indexer.commands import outline as outline_cmd
+
+    repo = _init_repo(tmp_path, {"app.py": "def f():\n    return 1\n"})
+    _commit_file(repo, "app.py", "def f():\n    return 2\n")
+    monkeypatch.chdir(repo)
+
+    real_run = subprocess.run
+    recorded: list[tuple[list[str], dict[str, object]]] = []
+
+    def _spy(cmd, *args, **kwargs):
+        recorded.append((list(cmd), dict(kwargs)))
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(outline_cmd.subprocess, "run", _spy)
+
+    result = runner.invoke(cli, ["outline", "--diff", "HEAD~1"])
+
+    assert result.exit_code == 0, result.output
+    assert recorded
+    for cmd, kwargs in recorded:
+        assert kwargs.get("timeout") == outline_cmd._GIT_TIMEOUT_SECONDS
+        if "diff" in cmd:
+            assert "--no-textconv" in cmd

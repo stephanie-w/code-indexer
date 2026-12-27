@@ -21,6 +21,9 @@ from ..core.outline import (
 )
 
 
+_GIT_TIMEOUT_SECONDS = 30
+
+
 class _GitError(Exception):
     """Raised when git cannot compute changed lines for a target file."""
 
@@ -32,9 +35,14 @@ def _run_git(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
             capture_output=True,
             text=True,
             check=False,
+            timeout=_GIT_TIMEOUT_SECONDS,
         )
     except FileNotFoundError:
         raise _GitError("git is not installed or not available") from None
+    except subprocess.TimeoutExpired:
+        raise _GitError(
+            f"git command timed out after {_GIT_TIMEOUT_SECONDS}s"
+        ) from None
     except OSError as exc:
         raise _GitError(f"cannot run git: {exc}") from None
 
@@ -64,6 +72,7 @@ def _git_changed_files(root: Path, diff_ref: str) -> list[str]:
         [
             "diff",
             "--no-ext-diff",
+            "--no-textconv",
             "--no-color",
             "--name-only",
             "-z",
@@ -84,6 +93,7 @@ def _git_changed_lines_in_repo(
         [
             "diff",
             "--no-ext-diff",
+            "--no-textconv",
             "--no-color",
             "--unified=0",
             f"{diff_ref}...HEAD",
