@@ -58,7 +58,16 @@ code-indexer outline path/to/module.py
 code-indexer outline path/to/module.py --format text
 code-indexer outline path/to/module.py --format json
 code-indexer outline path/to/module.py --max-sig-chars 80
+code-indexer outline path/to/module.py --scope code
 ```
+
+`--scope [all|code|tests]` defaults to `all`. Test files are paths with a
+`tests/` or `test/` directory segment, or a filename matching `test_*.py`,
+`*_test.py`, or `conftest.py`. `--scope code` excludes test files and
+`--scope tests` keeps only test files. On a scope mismatch, the command exits
+`0` and emits an empty outline: text prints only the header line, and JSON
+keeps `path` and `line_count` with `"symbols": []`. File validation still runs
+first, so missing or invalid files still exit `1`.
 
 Long function and method signatures can be bounded with `--max-sig-chars <N>`
 (positive integer). Omission disables truncation, preserving existing output.
