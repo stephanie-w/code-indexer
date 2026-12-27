@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 import fnmatch
 import json
@@ -316,20 +317,33 @@ def is_test_file(path: str) -> bool:
     )
 
 
+def matches_scope(path: str, scope: OutlineScope) -> bool:
+    """Return whether ``path`` belongs to the requested ``scope``."""
+    if scope == "all":
+        return True
+    is_test = is_test_file(path)
+    return is_test if scope == "tests" else not is_test
+
+
 def filter_outline_by_scope(outline: Outline, scope: OutlineScope) -> Outline:
     """Return a new outline filtered by ``scope``, preserving path and line count."""
-    if scope == "all":
-        symbols = list(outline.symbols)
-    else:
-        is_test = is_test_file(outline.path)
-        keep = is_test if scope == "tests" else not is_test
-        symbols = list(outline.symbols) if keep else []
+    symbols = list(outline.symbols) if matches_scope(outline.path, scope) else []
     return Outline(path=outline.path, line_count=outline.line_count, symbols=symbols)
+
+
+def _escape_non_printable(text: str) -> str:
+    """Escape non-printable characters to prevent terminal control injection."""
+    if text.isprintable():
+        return text
+    return "".join(
+        ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii")
+        for ch in text
+    )
 
 
 def render_text(outline: Outline) -> str:
     """Render an outline as compact plain text."""
-    lines = [f"{outline.path} ({outline.line_count} lines)"]
+    lines = [f"{_escape_non_printable(outline.path)} ({outline.line_count} lines)"]
     for symbol in outline.symbols:
         indent = "    " if symbol.kind == "method" else "  "
         lines.append(
@@ -338,6 +352,16 @@ def render_text(outline: Outline) -> str:
     return "\n".join(lines)
 
 
+def render_text_many(outlines: Sequence[Outline]) -> str:
+    """Render multiple outlines as blank-line separated text blocks."""
+    return "\n\n".join(render_text(outline) for outline in outlines)
+
+
 def render_json(outline: Outline) -> str:
     """Render an outline as a single JSON object."""
     return json.dumps(outline.to_dict())
+
+
+def render_json_many(outlines: Sequence[Outline]) -> str:
+    """Render multiple outlines as a JSON array."""
+    return json.dumps([outline.to_dict() for outline in outlines])

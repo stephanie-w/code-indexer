@@ -1082,3 +1082,321 @@ def test_outline_diff_rejects_empty_ref_cleanly(tmp_path, runner):
     assert result.exit_code == 1
     assert result.stdout == ""
     assert result.stderr.startswith("Error:")
+
+
+def test_outline_missing_file_and_diff_is_usage_error(runner):
+    result = runner.invoke(cli, ["outline"])
+
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert "Usage:" in result.stderr
+    assert "FILE is required unless --diff <ref> is provided" in result.stderr
+    assert isinstance(result.exception, SystemExit)
+
+
+def test_outline_diff_autodiscovery_text_and_skips(tmp_path, runner, monkeypatch):
+    alpha_base = """\
+class Service:
+    def keep(self):
+        return 1
+
+    def changed(self):
+        return 2
+
+def untouched():
+    return 3
+"""
+    alpha_changed = alpha_base.replace("return 2", "return 20")
+    repo = _init_repo(
+        tmp_path,
+        {
+            "alpha.py": alpha_base,
+            "beta.py": "def only():\n    return 1\n",
+            "no_symbols.py": "value = 1\n",
+            "notes.md": "old\n",
+            "gone.py": "def removed():\n    pass\n",
+        },
+    )
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    _commit_file(repo, "alpha.py", alpha_changed)
+    _commit_file(
+        repo, "beta.py", "def only():\n    return 1\n\ndef added():\n    return 2\n"
+    )
+    _commit_file(repo, "no_symbols.py", "value = 2\n")
+    _commit_file(repo, "notes.md", "new\n")
+    _git(repo, "rm", "-q", "gone.py")
+    _git(repo, "commit", "-qm", "remove gone")
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(cli, ["outline", "--diff", base])
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    assert result.stdout == (
+        "alpha.py (9 lines)\n"
+        "  L1-6 class Service\n"
+        "    L5-6 def changed(self)\n"
+        "\n"
+        "beta.py (5 lines)\n"
+        "  L4-5 def added()\n"
+    )
+
+
+def test_outline_diff_autodiscovery_scope_and_max_sig_chars(
+    tmp_path, runner, monkeypatch
+):
+    long_sig = (
+        "def long_function(alpha: int, beta: str, gamma: float, delta: bool) -> str:\n"
+        "    return '{}'\n"
+    )
+    repo = _init_repo(
+        tmp_path,
+        {
+            "src/app.py": long_sig.format("a"),
+            "tests/test_app.py": long_sig.format("a"),
+            "README.md": "old\n",
+        },
+    )
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    _commit_file(repo, "src/app.py", long_sig.format("b"))
+    _commit_file(repo, "tests/test_app.py", long_sig.format("b"))
+    _commit_file(repo, "README.md", "new\n")
+    monkeypatch.chdir(repo)
+
+    code = runner.invoke(
+        cli,
+        ["outline", "--diff", base, "--scope", "code", "--max-sig-chars", "40"],
+    )
+    tests = runner.invoke(cli, ["outline", "--diff", base, "--scope", "tests"])
+
+    assert code.exit_code == 0, code.output
+    assert code.stderr == ""
+    assert code.stdout == (
+        "src/app.py (2 lines)\n  L1-2 def long_function(... [4 params]) -> str\n"
+    )
+    assert tests.exit_code == 0, tests.output
+    assert tests.stderr == ""
+    assert tests.stdout == (
+        "tests/test_app.py (2 lines)\n"
+        "  L1-2 def long_function(alpha: int, beta: str, gamma: float, delta: bool) -> str\n"
+    )
+
+
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_outline_diff_autodiscovery_empty_and_non_symbol_matches(
+    tmp_path, runner, monkeypatch, fmt
+):
+    repo = _init_repo(
+        tmp_path,
+        {
+            "app.py": "def keep():\n    return 1\n",
+            "no_symbols.py": "value = 1\n",
+            "notes.md": "old\n",
+        },
+    )
+    _commit_file(repo, "no_symbols.py", "value = 2\n")
+    _commit_file(repo, "notes.md", "new\n")
+    monkeypatch.chdir(repo)
+
+    unchanged = runner.invoke(cli, ["outline", "--diff", "HEAD~1", "--format", fmt])
+    no_commit_match = runner.invoke(cli, ["outline", "--diff", "HEAD", "--format", fmt])
+
+    assert unchanged.exit_code == 0, unchanged.output
+    assert unchanged.stderr == ""
+    if fmt == "json":
+        assert json.loads(unchanged.stdout) == []
+    else:
+        assert unchanged.stdout == ""
+    assert no_commit_match.exit_code == 0, no_commit_match.output
+    assert no_commit_match.stderr == ""
+    if fmt == "json":
+        assert json.loads(no_commit_match.stdout) == []
+    else:
+        assert no_commit_match.stdout == ""
+
+
+def test_outline_diff_autodiscovery_json_array_and_single_object(
+    tmp_path, runner, monkeypatch
+):
+    repo = _init_repo(
+        tmp_path,
+        {
+            "a.py": "def first():\n    return 1\n",
+            "tests/test_a.py": "def test_first():\n    assert True\n",
+        },
+    )
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    _commit_file(repo, "a.py", "def first():\n    return 2\n")
+    _commit_file(repo, "tests/test_a.py", "def test_first():\n    assert 1\n")
+    monkeypatch.chdir(repo)
+
+    multi = runner.invoke(cli, ["outline", "--diff", base, "--format", "json"])
+    single = runner.invoke(
+        cli,
+        ["outline", "a.py", "--diff", base, "--format", "json"],
+    )
+
+    assert multi.exit_code == 0, multi.output
+    assert multi.stderr == ""
+    payload = json.loads(multi.stdout)
+    assert isinstance(payload, list)
+    assert [item["path"] for item in payload] == ["a.py", "tests/test_a.py"]
+    assert [s["name"] for s in payload[0]["symbols"]] == ["first"]
+    assert [s["name"] for s in payload[1]["symbols"]] == ["test_first"]
+
+    assert single.exit_code == 0, single.output
+    assert single.stderr == ""
+    single_payload = json.loads(single.stdout)
+    assert isinstance(single_payload, dict)
+    assert single_payload["path"] == "a.py"
+    assert [s["name"] for s in single_payload["symbols"]] == ["first"]
+
+
+@pytest.mark.parametrize("ref", ["", "   ", "-HEAD"])
+def test_outline_diff_autodiscovery_errors_bad_ref(tmp_path, runner, monkeypatch, ref):
+    repo = _init_repo(tmp_path, {"app.py": "def f():\n    pass\n"})
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(cli, ["outline", "--diff", ref])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error:")
+
+
+@pytest.mark.parametrize(
+    "case", ["not_git", "invalid_ref", "missing_head", "git_missing"]
+)
+def test_outline_diff_autodiscovery_errors(tmp_path, runner, monkeypatch, case):
+    if case == "not_git":
+        monkeypatch.chdir(tmp_path)
+        ref = "HEAD"
+    else:
+        repo = _init_repo(tmp_path, {"app.py": "def f():\n    pass\n"})
+        monkeypatch.chdir(repo)
+        ref = "does-not-exist" if case == "invalid_ref" else "HEAD~1"
+        if case == "missing_head":
+            _git(repo, "update-ref", "-d", "HEAD")
+        elif case == "git_missing":
+
+            def _missing_git(*args, **kwargs):
+                raise FileNotFoundError("git")
+
+            monkeypatch.setattr(
+                "code_indexer.commands.outline.subprocess.run", _missing_git
+            )
+
+    result = runner.invoke(cli, ["outline", "--diff", ref])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error:")
+
+
+def test_outline_diff_autodiscovery_errors_parse_and_read(
+    tmp_path, runner, monkeypatch
+):
+    repo = _init_repo(tmp_path, {"app.py": "def f():\n    pass\n"})
+    (repo / "app.py").write_text("def broken(:\n", encoding="utf-8")
+    _git(repo, "add", "app.py")
+    _git(repo, "commit", "-qm", "break")
+    monkeypatch.chdir(repo)
+
+    parse_result = runner.invoke(cli, ["outline", "--diff", "HEAD~1"])
+    assert parse_result.exit_code == 1
+    assert parse_result.stdout == ""
+    assert parse_result.stderr.startswith("Error: cannot parse app.py:")
+
+    (tmp_path / "other").mkdir()
+    repo2 = _init_repo(tmp_path / "other", {"app.py": "def f():\n    pass\n"})
+    (repo2 / "app.py").write_bytes(b"\xff\xfe\x00")
+    _git(repo2, "add", "app.py")
+    _git(repo2, "commit", "-qm", "undecodable")
+    monkeypatch.chdir(repo2)
+
+    read_result = runner.invoke(cli, ["outline", "--diff", "HEAD~1"])
+    assert read_result.exit_code == 1
+    assert read_result.stdout == ""
+    assert read_result.stderr.startswith("Error: cannot read app.py:")
+
+
+def test_outline_diff_autodiscovery_skips_symlinks(tmp_path, runner, monkeypatch):
+    repo = _init_repo(tmp_path, {"app.py": "def f():\n    return 1\n"})
+    outside = tmp_path / "secret.py"
+    outside.write_text("def leaked(value='secret'):\n    pass\n", encoding="utf-8")
+    (repo / "leak.py").symlink_to(outside)
+    _git(repo, "add", "leak.py")
+    _git(repo, "commit", "-qm", "add symlink")
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(cli, ["outline", "--diff", "HEAD~1"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    assert result.stdout == ""
+    assert "leaked" not in result.output
+
+
+def test_outline_diff_autodiscovery_rejects_oversized_file(
+    tmp_path, runner, monkeypatch
+):
+    repo = _init_repo(tmp_path, {"app.py": "def f():\n    return 1\n"})
+    oversized = "# filler\n" * (1024 * 1024 // 9 + 2)
+    _commit_file(repo, "big.py", oversized)
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(cli, ["outline", "--diff", "HEAD~1"])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error: cannot read big.py: file exceeds ")
+
+
+def test_outline_diff_autodiscovery_escapes_control_chars_in_paths(
+    tmp_path, runner, monkeypatch
+):
+    repo = _init_repo(tmp_path, {"app.py": "def f():\n    return 1\n"})
+    weird = "bad\x1b[2J.py"
+    (repo / weird).write_text("def g():\n    return 1\n", encoding="utf-8")
+    _git(repo, "add", weird)
+    _git(repo, "commit", "-qm", "weird name")
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(cli, ["outline", "--diff", "HEAD~1"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    assert "\x1b" not in result.stdout
+    assert "bad\\x1b[2J.py" in result.stdout
+
+
+def test_outline_diff_autodiscovery_scope_skips_unreadable_out_of_scope(
+    tmp_path, runner, monkeypatch
+):
+    repo = _init_repo(tmp_path, {"tests/test_bad.py": "def f():\n    pass\n"})
+    (repo / "tests/test_bad.py").write_text("def broken(:\n", encoding="utf-8")
+    _git(repo, "add", "tests/test_bad.py")
+    _git(repo, "commit", "-qm", "break test")
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(cli, ["outline", "--diff", "HEAD~1", "--scope", "code"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    assert result.stdout == ""
+
+
+def test_outline_help_and_docs_auto_discovery(runner):
+    result = runner.invoke(cli, ["outline", "--help"])
+    readme = Path("README.md").read_text(encoding="utf-8")
+    skill = Path("skills/code-indexer-cli/SKILL.md").read_text(encoding="utf-8")
+    combined = readme + skill
+
+    assert result.exit_code == 0, result.output
+    assert "optional" in result.output.lower()
+    assert "--diff" in result.output
+    assert "auto-discover" in combined.lower()
+    assert "multi-file" in combined.lower()
+    assert "[Outline, ...]" in combined or "JSON array" in combined
+    assert len(skill.splitlines()) <= 70
+    assert len(skill.split()) <= 450

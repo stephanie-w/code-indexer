@@ -60,6 +60,8 @@ code-indexer outline path/to/module.py --format json
 code-indexer outline path/to/module.py --max-sig-chars 80
 code-indexer outline path/to/module.py --scope code
 code-indexer outline path/to/module.py --diff HEAD~1
+code-indexer outline --diff HEAD~1 --scope code
+code-indexer outline --diff HEAD~1 --format json
 ```
 
 `--diff <ref>` compares committed changes in `<ref>...HEAD` using git and emits
@@ -69,6 +71,15 @@ outline with exit `0` (header only in text, `"symbols": []` in JSON). Invalid
 refs, non-git directories, targets outside the repository, and git failures
 print an `Error:` message to stderr and exit `1`. Without `--diff`, git is not
 invoked.
+
+`FILE` is optional when `--diff <ref>` is provided: the command auto-discovers
+changed `.py` files in `<ref>...HEAD`, skips deleted and non-Python paths,
+applies `--scope` before outlining, and filters each file to its changed
+symbols (omitting files with no matches). Multi-file text output separates
+outlines with a blank line and prints nothing when no files match; multi-file
+JSON output is an array `[Outline, ...]` (or `[]`). Omitting both `FILE` and
+`--diff` is a usage error (exit `2`). Single-file `--format json` still emits a
+single JSON object.
 
 `--scope [all|code|tests]` defaults to `all`. Test files are paths with a
 `tests/` or `test/` directory segment, or a filename matching `test_*.py`,
