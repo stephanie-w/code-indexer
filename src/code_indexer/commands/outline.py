@@ -4,7 +4,13 @@ from pathlib import Path
 
 import click
 
-from ..core.outline import build_outline, render_json, render_text
+from ..core.outline import (
+    build_outline,
+    filter_outline_by_scope,
+    OutlineScope,
+    render_json,
+    render_text,
+)
 
 
 @click.command()
@@ -22,7 +28,15 @@ from ..core.outline import build_outline, render_json, render_text
     default=None,
     help="Maximum function/method signature length (no truncation when omitted)",
 )
-def outline_command(file: str, format: str, max_sig_chars: int | None) -> None:
+@click.option(
+    "--scope",
+    type=click.Choice(["all", "code", "tests"]),
+    default="all",
+    help="Symbol scope: all, code (non-test files), or tests",
+)
+def outline_command(
+    file: str, format: str, max_sig_chars: int | None, scope: OutlineScope
+) -> None:
     """Print a compact structural outline of a Python file without indexing."""
     path = Path(file)
     if not path.exists():
@@ -44,6 +58,8 @@ def outline_command(file: str, format: str, max_sig_chars: int | None) -> None:
         reason = exc.msg or str(exc)
         click.echo(f"Error: cannot parse {file}: {reason}", err=True)
         raise SystemExit(1) from None
+
+    outline = filter_outline_by_scope(outline, scope)
 
     if format == "json":
         click.echo(render_json(outline))

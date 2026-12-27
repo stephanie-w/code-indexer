@@ -519,3 +519,211 @@ def test_build_outline_rejects_non_positive_max_sig_chars(bad):
 
     with pytest.raises(ValueError):
         build_outline("x.py", "def f(a): pass\n", max_sig_chars=bad)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/test_cli.py",
+        "src/tests/helpers.py",
+        "test/test_x.py",
+        "test_foo.py",
+        "pkg/foo_test.py",
+        "conftest.py",
+        "tests\\test_x.py",
+    ],
+)
+def test_is_test_file_classifier_true(path):
+    from code_indexer.core.outline import is_test_file
+
+    assert is_test_file(path) is True
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/contest.py",
+        "src/latest.py",
+        "src/testing/foo.py",
+        "src/testsuite/foo.py",
+        "src/test.py",
+        "",
+        "test.py",
+        "tests",
+    ],
+)
+def test_is_test_file_classifier_false(path):
+    from code_indexer.core.outline import is_test_file
+
+    assert is_test_file(path) is False
+
+
+def test_outline_scope_all_matches_omitted(tmp_path, runner):
+    (tmp_path / "src").mkdir()
+    path = _write(tmp_path / "src", "sample.py", LONG_SOURCE)
+
+    omitted = runner.invoke(cli, ["outline", str(path)])
+    explicit = runner.invoke(cli, ["outline", str(path), "--scope", "all"])
+    omitted_truncated = runner.invoke(
+        cli, ["outline", str(path), "--max-sig-chars", "40"]
+    )
+    explicit_truncated = runner.invoke(
+        cli, ["outline", str(path), "--scope", "all", "--max-sig-chars", "40"]
+    )
+
+    assert omitted.exit_code == 0, omitted.output
+    assert explicit.exit_code == 0, explicit.output
+    assert omitted_truncated.exit_code == 0, omitted_truncated.output
+    assert explicit_truncated.exit_code == 0, explicit_truncated.output
+    assert explicit.stdout == omitted.stdout
+    assert explicit_truncated.stdout == omitted_truncated.stdout
+    assert explicit.stderr == ""
+
+
+def test_outline_scope_all_json_matches_omitted(tmp_path, runner):
+    (tmp_path / "tests").mkdir()
+    path = _write(tmp_path / "tests", "test_sample.py", LONG_SOURCE)
+
+    omitted = runner.invoke(cli, ["outline", str(path), "-f", "json"])
+    explicit = runner.invoke(
+        cli, ["outline", str(path), "--scope", "all", "-f", "json"]
+    )
+
+    assert omitted.exit_code == 0, omitted.output
+    assert explicit.exit_code == 0, explicit.output
+    assert explicit.stdout == omitted.stdout
+    assert json.loads(explicit.stdout)["symbols"]
+
+
+@pytest.mark.parametrize(
+    ("directory", "filename", "scope"),
+    [
+        ("src", "module.py", "code"),
+        ("tests", "test_module.py", "tests"),
+    ],
+)
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_outline_scope_match_keeps_symbols(
+    tmp_path, runner, monkeypatch, directory, filename, scope, fmt
+):
+    (tmp_path / directory).mkdir()
+    _write(tmp_path / directory, filename, SAMPLE_SOURCE)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        cli,
+        ["outline", f"{directory}/{filename}", "--scope", scope, "--format", fmt],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    if fmt == "json":
+        payload = json.loads(result.stdout)
+        assert payload["path"] == f"{directory}/{filename}"
+        assert payload["line_count"] == 16
+        assert payload["symbols"]
+    else:
+        assert f"{directory}/{filename} (16 lines)\n" in result.stdout
+        assert "class Service" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("directory", "filename", "scope"),
+    [
+        ("tests", "test_cli.py", "code"),
+        ("src", "cli.py", "tests"),
+    ],
+)
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_outline_scope_mismatch_emits_empty_outline(
+    tmp_path, runner, monkeypatch, directory, filename, scope, fmt
+):
+    (tmp_path / directory).mkdir()
+    _write(tmp_path / directory, filename, SAMPLE_SOURCE)
+    monkeypatch.chdir(tmp_path)
+
+    result = runner.invoke(
+        cli,
+        ["outline", f"{directory}/{filename}", "--scope", scope, "--format", fmt],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    if fmt == "json":
+        assert json.loads(result.stdout) == {
+            "path": f"{directory}/{filename}",
+            "line_count": 16,
+            "symbols": [],
+        }
+    else:
+        assert result.stdout == f"{directory}/{filename} (16 lines)\n"
+
+
+@pytest.mark.parametrize("scope", ["docs", "", "ALL", "code,tests"])
+def test_outline_scope_rejects_invalid(tmp_path, runner, scope):
+    path = _write(tmp_path, "sample.py", SAMPLE_SOURCE)
+
+    result = runner.invoke(cli, ["outline", str(path), "--scope", scope])
+
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert "Error: Invalid value for '--scope'" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("kind", "scope"),
+    [
+        ("missing", "code"),
+        ("missing", "tests"),
+        ("syntax", "code"),
+        ("syntax", "tests"),
+        ("unreadable", "code"),
+        ("unreadable", "tests"),
+    ],
+)
+def test_outline_validation_runs_before_scope_filter(
+    tmp_path, runner, monkeypatch, kind, scope
+):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests").mkdir()
+    monkeypatch.chdir(tmp_path)
+    if kind == "missing":
+        result = runner.invoke(cli, ["outline", "src/missing.py", "--scope", scope])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr.strip() == "Error: file not found: src/missing.py"
+    elif kind == "syntax":
+        _write(tmp_path / "tests", "test_broken.py", "def broken(:\n")
+        result = runner.invoke(
+            cli, ["outline", "tests/test_broken.py", "--scope", scope]
+        )
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr.startswith("Error: cannot parse tests/test_broken.py:")
+    else:
+        (tmp_path / "tests" / "test_bad.py").write_bytes(b"\xff\xfe\x00")
+        result = runner.invoke(cli, ["outline", "tests/test_bad.py", "--scope", scope])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr.startswith("Error: cannot read tests/test_bad.py:")
+
+
+def test_outline_scope_help_and_docs():
+    readme = Path("README.md").read_text(encoding="utf-8")
+    skill = Path("skills/code-indexer-cli/SKILL.md").read_text(encoding="utf-8")
+    combined = readme + skill
+
+    assert "--scope" in combined
+    for value in ("all", "code", "tests"):
+        assert value in combined
+    assert "mismatch" in combined.lower() or "empty outline" in combined.lower()
+    assert "tests/" in combined or "test file" in combined.lower()
+
+
+def test_outline_help_documents_scope(runner):
+    result = runner.invoke(cli, ["outline", "--help"])
+
+    assert result.exit_code == 0, result.output
+    assert "--scope" in result.output
+    for value in ("all", "code", "tests"):
+        assert value in result.output

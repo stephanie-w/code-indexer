@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+import fnmatch
 import json
 from typing import Any, Literal
 
 
 SymbolKind = Literal["class", "method", "function"]
+OutlineScope = Literal["all", "code", "tests"]
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 
 
@@ -212,6 +214,30 @@ def build_outline(
         line_count=len(source.splitlines()),
         symbols=extract_outline(source, max_sig_chars=max_sig_chars),
     )
+
+
+def is_test_file(path: str) -> bool:
+    """Return whether ``path`` is classified as a test file without filesystem access."""
+    parts = path.replace("\\", "/").split("/")
+    filename = parts[-1]
+    if any(segment in {"test", "tests"} for segment in parts[:-1]):
+        return True
+    if filename == "conftest.py":
+        return True
+    return fnmatch.fnmatchcase(filename, "test_*.py") or fnmatch.fnmatchcase(
+        filename, "*_test.py"
+    )
+
+
+def filter_outline_by_scope(outline: Outline, scope: OutlineScope) -> Outline:
+    """Return a new outline filtered by ``scope``, preserving path and line count."""
+    if scope == "all":
+        symbols = list(outline.symbols)
+    else:
+        is_test = is_test_file(outline.path)
+        keep = is_test if scope == "tests" else not is_test
+        symbols = list(outline.symbols) if keep else []
+    return Outline(path=outline.path, line_count=outline.line_count, symbols=symbols)
 
 
 def render_text(outline: Outline) -> str:
