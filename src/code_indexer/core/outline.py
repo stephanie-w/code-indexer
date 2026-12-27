@@ -100,24 +100,57 @@ def _compact_arguments(args: ast.arguments) -> ast.arguments:
     )
 
 
-def _function_signature(node: FunctionNode) -> str:
+def _parameter_count(args: ast.arguments) -> int:
+    count = len(args.posonlyargs) + len(args.args) + len(args.kwonlyargs)
+    if args.vararg is not None:
+        count += 1
+    if args.kwarg is not None:
+        count += 1
+    return count
+
+
+def _truncate_signature(
+    full: str, prefix: str, name: str, suffix: str, param_count: int, limit: int
+) -> str:
+    if len(full) <= limit or param_count == 0:
+        return full
+    candidates = (
+        f"{prefix} {name}(... [{param_count} params]){suffix}",
+        f"{prefix} {name}(...){suffix}",
+        f"{prefix} {name}(){suffix}",
+    )
+    for candidate in candidates:
+        if len(candidate) <= limit:
+            return candidate
+    return candidates[-1]
+
+
+def _function_signature(node: FunctionNode, max_sig_chars: int | None) -> str:
     prefix = "async def" if isinstance(node, ast.AsyncFunctionDef) else "def"
     compact_args = _compact_arguments(node.args)
-    signature = f"{prefix} {node.name}({ast.unparse(compact_args)})"
+    suffix = ""
     if node.returns is not None:
         ret = _unwrap_annotated(node.returns)
         if ret is not None:
-            signature += f" -> {ast.unparse(ret)}"
-    return signature
+            suffix = f" -> {ast.unparse(ret)}"
+    full = f"{prefix} {node.name}({ast.unparse(compact_args)}){suffix}"
+    if max_sig_chars is None:
+        return full
+    return _truncate_signature(
+        full, prefix, node.name, suffix, _parameter_count(node.args), max_sig_chars
+    )
 
 
 def _function_symbol(
-    node: FunctionNode, kind: Literal["method", "function"], parent_class: str | None
+    node: FunctionNode,
+    kind: Literal["method", "function"],
+    parent_class: str | None,
+    max_sig_chars: int | None,
 ) -> OutlineSymbol:
     return OutlineSymbol(
         kind=kind,
         name=node.name,
-        signature=_function_signature(node),
+        signature=_function_signature(node, max_sig_chars),
         line_start=_line_start(node),
         line_end=_line_end(node),
         is_async=isinstance(node, ast.AsyncFunctionDef),
@@ -139,12 +172,21 @@ def _class_symbol(node: ast.ClassDef) -> OutlineSymbol:
     )
 
 
-def extract_outline(source: str) -> list[OutlineSymbol]:
+def _validate_max_sig_chars(max_sig_chars: int | None) -> None:
+    if max_sig_chars is not None and max_sig_chars < 1:
+        raise ValueError("max_sig_chars must be a positive integer")
+
+
+def extract_outline(
+    source: str, *, max_sig_chars: int | None = None
+) -> list[OutlineSymbol]:
     """Extract top-level classes/functions and direct class methods from source.
 
     Raises:
         SyntaxError: If ``source`` is not valid Python.
+        ValueError: If ``max_sig_chars`` is not positive.
     """
+    _validate_max_sig_chars(max_sig_chars)
     tree = ast.parse(source)
     symbols: list[OutlineSymbol] = []
     for node in tree.body:
@@ -152,18 +194,23 @@ def extract_outline(source: str) -> list[OutlineSymbol]:
             symbols.append(_class_symbol(node))
             for item in node.body:
                 if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    symbols.append(_function_symbol(item, "method", node.name))
+                    symbols.append(
+                        _function_symbol(item, "method", node.name, max_sig_chars)
+                    )
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            symbols.append(_function_symbol(node, "function", None))
+            symbols.append(_function_symbol(node, "function", None, max_sig_chars))
     return symbols
 
 
-def build_outline(path: str, source: str) -> Outline:
+def build_outline(
+    path: str, source: str, *, max_sig_chars: int | None = None
+) -> Outline:
     """Build an outline for ``source`` while preserving ``path`` as given."""
+    _validate_max_sig_chars(max_sig_chars)
     return Outline(
         path=path,
         line_count=len(source.splitlines()),
-        symbols=extract_outline(source),
+        symbols=extract_outline(source, max_sig_chars=max_sig_chars),
     )
 
 

@@ -16,7 +16,13 @@ from ..core.outline import build_outline, render_json, render_text
     default="text",
     help="Output format",
 )
-def outline_command(file: str, format: str) -> None:
+@click.option(
+    "--max-sig-chars",
+    type=click.IntRange(min=1),
+    default=None,
+    help="Maximum function/method signature length (no truncation when omitted)",
+)
+def outline_command(file: str, format: str, max_sig_chars: int | None) -> None:
     """Print a compact structural outline of a Python file without indexing."""
     path = Path(file)
     if not path.exists():
@@ -33,7 +39,7 @@ def outline_command(file: str, format: str) -> None:
         raise SystemExit(1) from None
 
     try:
-        outline = build_outline(file, source)
+        outline = build_outline(file, source, max_sig_chars=max_sig_chars)
     except SyntaxError as exc:
         reason = exc.msg or str(exc)
         click.echo(f"Error: cannot parse {file}: {reason}", err=True)
