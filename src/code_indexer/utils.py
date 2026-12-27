@@ -1,10 +1,7 @@
-import os
 from pathlib import Path
-import time
 from typing import Any
 
 import click
-from xdg_base_dirs import xdg_cache_home
 
 
 def format_duration(seconds: float) -> str:
@@ -14,7 +11,7 @@ def format_duration(seconds: float) -> str:
     return f"{seconds:.2f}s"
 
 
-def validate_directory_path(ctx: Any, param: Any, value: str) -> Path:
+def validate_directory_path(ctx: Any, param: Any, value: str) -> Path:  # noqa: ANN401
     """Click validator for directory paths."""
     path = Path(value)
     if not path.exists():

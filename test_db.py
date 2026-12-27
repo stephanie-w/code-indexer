@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Test database creation and basic operations."""
 
-import sys
 from pathlib import Path
+import sys
+
 
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
+from code_indexer.models.symbol import ParameterInfo, Symbol, SymbolKind
 from code_indexer.persistence.db_store import DatabaseManager, get_database_path
-from code_indexer.models.symbol import Symbol, SymbolKind, ParameterInfo
 
 
-def test_database():
+def test_database() -> None:
     print("Testing database creation...")
 
     db_path = get_database_path()
@@ -26,7 +27,7 @@ def test_database():
     print("Database created.")
 
     # Test adding a codebase
-    test_path = Path("/tmp/test_codebase")
+    test_path = Path("/tmp/test_codebase")  # noqa: S108
     codebase_id = db.add_codebase(test_path, name="Test Codebase")
     print(f"Added codebase: {codebase_id}")
 

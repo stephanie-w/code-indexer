@@ -8,9 +8,8 @@ from ..core.indexer import index_directory
 from ..formatters.base import FormatterContext, OutputFormatter
 from ..formatters.json_fmt import JSONFormatter
 from ..formatters.text import TextFormatter
-from ..models import Index
 from ..persistence import DatabaseManager
-from ..utils import format_duration, validate_directory_path
+from ..utils import validate_directory_path
 
 
 logger = logging.getLogger("code-indexer")

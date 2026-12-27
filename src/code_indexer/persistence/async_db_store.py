@@ -1,12 +1,10 @@
 """Async SQLite database storage for code indexer."""
 
-import asyncio
-from collections.abc import Generator
 from datetime import datetime
 import json
 import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import aiosqlite
 from xdg_base_dirs import xdg_cache_home
@@ -346,7 +344,7 @@ class AsyncDatabaseManager:
 
             columns = [desc[0] for desc in cursor.description]
             rows = await cursor.fetchall()
-            return [dict(zip(columns, row)) for row in rows]
+            return [dict(zip(columns, row, strict=False)) for row in rows]
 
     async def get_codebase(self, codebase_id: str) -> dict[str, Any] | None:
         """Get details for a specific codebase."""
@@ -366,7 +364,7 @@ class AsyncDatabaseManager:
                 return None
 
             columns = [desc[0] for desc in cursor.description]
-            return dict(zip(columns, row))
+            return dict(zip(columns, row, strict=False))
 
     async def remove_codebase(self, codebase_id: str) -> bool:
         """Remove a codebase and all its symbols from the database.
@@ -441,7 +439,7 @@ class AsyncDatabaseManager:
             columns = [desc[0] for desc in cursor.description]
             results = []
             for row in rows:
-                symbol_dict = dict(zip(columns, row))
+                symbol_dict = dict(zip(columns, row, strict=False))
                 # Parse JSON fields
                 for field in ["base_classes", "parameters", "decorators"]:
                     if symbol_dict[field]:
@@ -459,7 +457,7 @@ class AsyncDatabaseManager:
 
             # Table row counts
             for table in ["codebases", "files", "symbols"]:
-                await cursor.execute(f"SELECT COUNT(*) FROM {table}")
+                await cursor.execute(f"SELECT COUNT(*) FROM {table}")  # noqa: S608
                 row = await cursor.fetchone()
                 if row:
                     stats[f"{table}_count"] = row[0]

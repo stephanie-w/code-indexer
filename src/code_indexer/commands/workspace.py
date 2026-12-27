@@ -63,7 +63,7 @@ def _analyze_workspace(
     changed_paths: list[str] = []
     metadata_updates: dict[str, tuple[float, int]] = {}
 
-    for file_path, relative_path in zip(current_files, current_paths):
+    for file_path, relative_path in zip(current_files, current_paths, strict=False):
         stat = file_path.stat()
         mtime = stat.st_mtime
         size_bytes = stat.st_size

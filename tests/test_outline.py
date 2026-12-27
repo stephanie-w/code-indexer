@@ -302,7 +302,10 @@ def test_skill_justfile_and_readme_document_outline():
     readme = Path("README.md").read_text(encoding="utf-8")
 
     assert 'outline file format="text"' in justfile
-    assert "uv run code-indexer outline {{quote(file)}} --format {{quote(format)}}" in justfile
+    assert (
+        "uv run code-indexer outline {{quote(file)}} --format {{quote(format)}}"
+        in justfile
+    )
     assert "outline" in readme
     assert "Error: file not found:" in readme
     assert "Error: cannot parse" in readme
@@ -335,8 +338,7 @@ def test_outline_max_sig_chars_truncates_long_function(tmp_path, runner):
     assert result.exit_code == 0, result.output
     assert result.stderr == ""
     assert result.stdout == (
-        f"{path} (2 lines)\n"
-        "  L1-2 def long_function(... [4 params]) -> str\n"
+        f"{path} (2 lines)\n  L1-2 def long_function(... [4 params]) -> str\n"
     )
 
 
@@ -410,10 +412,7 @@ def test_outline_max_sig_chars_truncates_many_params_to_skeleton(tmp_path, runne
     result = runner.invoke(cli, ["outline", str(path), "--max-sig-chars", "1"])
 
     assert result.exit_code == 0, result.output
-    assert result.stdout == (
-        f"{path} (2 lines)\n"
-        "  L1-2 def long_function() -> str\n"
-    )
+    assert result.stdout == (f"{path} (2 lines)\n  L1-2 def long_function() -> str\n")
 
 
 def test_outline_max_sig_chars_async_and_methods_text(tmp_path, runner):
@@ -427,9 +426,7 @@ async def helper(a: int, b: str, c: float) -> None:
 """
     path = _write(tmp_path, "async.py", source)
 
-    result = runner.invoke(
-        cli, ["outline", str(path), "--max-sig-chars", "40"]
-    )
+    result = runner.invoke(cli, ["outline", str(path), "--max-sig-chars", "40"])
 
     assert result.exit_code == 0, result.output
     assert result.stderr == ""
@@ -479,7 +476,9 @@ async def helper(a: int, b: str, c: float) -> None:
     assert method["parent_class"] == "Service"
     assert method["line_start"] == 2
     assert method["line_end"] == 3
-    assert payload["symbols"][2]["signature"] == "async def helper(... [3 params]) -> None"
+    assert (
+        payload["symbols"][2]["signature"] == "async def helper(... [3 params]) -> None"
+    )
 
 
 def test_outline_help_documents_max_sig_chars(runner):
@@ -860,9 +859,7 @@ class Service:
     outline = build_outline("sample.py", source)
     filtered = filter_outline_by_changed_lines(outline, [(10, 10)])
 
-    assert [
-        (s.kind, s.name, s.line_start, s.line_end) for s in filtered.symbols
-    ] == [
+    assert [(s.kind, s.name, s.line_start, s.line_end) for s in filtered.symbols] == [
         ("class", "Service", 9, 14),
         ("method", "changed", 10, 11),
     ]

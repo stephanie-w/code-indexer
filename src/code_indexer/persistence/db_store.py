@@ -1,16 +1,15 @@
 """SQLite database storage for code indexer."""
 
-from collections.abc import Generator
 from datetime import datetime
 import json
 import logging
 from pathlib import Path
 import sqlite3
-from typing import Any, Optional
+from typing import Any
 
 from xdg_base_dirs import xdg_cache_home
 
-from ..models import FileEntry, Index, Symbol, SymbolKind
+from ..models import Symbol, SymbolKind
 
 
 logger = logging.getLogger("code-indexer.db")
@@ -384,7 +383,7 @@ class DatabaseManager:
             """)
 
             columns = [desc[0] for desc in cursor.description]
-            return [dict(zip(columns, row)) for row in cursor.fetchall()]
+            return [dict(zip(columns, row, strict=False)) for row in cursor.fetchall()]
 
     def get_codebase(self, codebase_id: str) -> dict[str, Any] | None:
         """Get details for a specific codebase."""
@@ -404,7 +403,7 @@ class DatabaseManager:
                 return None
 
             columns = [desc[0] for desc in cursor.description]
-            return dict(zip(columns, row))
+            return dict(zip(columns, row, strict=False))
 
     def get_codebase_by_path(self, path: Path) -> dict[str, Any] | None:
         """Get details for the codebase registered at a filesystem path."""
@@ -425,7 +424,7 @@ class DatabaseManager:
                 return None
 
             columns = [desc[0] for desc in cursor.description]
-            return dict(zip(columns, row))
+            return dict(zip(columns, row, strict=False))
 
     def get_codebase_files(self, codebase_id: str) -> dict[str, dict[str, Any]]:
         """Return indexed file metadata keyed by relative path."""
@@ -441,7 +440,10 @@ class DatabaseManager:
             )
 
             columns = [desc[0] for desc in cursor.description]
-            return {row[0]: dict(zip(columns, row)) for row in cursor.fetchall()}
+            return {
+                row[0]: dict(zip(columns, row, strict=False))
+                for row in cursor.fetchall()
+            }
 
     def apply_file_changes(
         self,
@@ -651,7 +653,7 @@ class DatabaseManager:
             columns = [desc[0] for desc in cursor.description]
             results = []
             for row in cursor.fetchall():
-                symbol_dict = dict(zip(columns, row))
+                symbol_dict = dict(zip(columns, row, strict=False))
                 # Parse JSON fields
                 for field in ["base_classes", "parameters", "decorators"]:
                     if symbol_dict[field]:
@@ -672,7 +674,7 @@ class DatabaseManager:
             for table in ["codebases", "files", "symbols"]:
                 if table not in allowed_tables:
                     raise ValueError(f"Invalid table name: {table}")
-                cursor.execute(f"SELECT COUNT(*) FROM {table}")
+                cursor.execute(f"SELECT COUNT(*) FROM {table}")  # noqa: S608
                 stats[f"{table}_count"] = cursor.fetchone()[0]
 
             # Symbol counts by kind
@@ -788,4 +790,4 @@ class DatabaseManager:
             cursor.execute(query, params)
 
             columns = [desc[0] for desc in cursor.description]
-            return [dict(zip(columns, row)) for row in cursor.fetchall()]
+            return [dict(zip(columns, row, strict=False)) for row in cursor.fetchall()]

@@ -2,15 +2,17 @@
 """Test script to interact with MCP server."""
 
 import json
+import shutil
 import subprocess
-import threading
-import time
 
 
-def run_mcp_server():
+def run_mcp_server() -> subprocess.Popen[str]:
     """Run the MCP server and return process."""
-    proc = subprocess.Popen(
-        ["uv", "run", "code-indexer", "server"],
+    uv = shutil.which("uv")
+    if uv is None:
+        raise RuntimeError("uv not found on PATH")
+    proc = subprocess.Popen(  # noqa: S603
+        [uv, "run", "code-indexer", "server"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -20,9 +22,11 @@ def run_mcp_server():
     return proc
 
 
-def send_request(proc: subprocess.Popen, request: dict) -> dict:
+def send_request(proc: subprocess.Popen[str], request: dict) -> dict:
     """Send a JSON-RPC request and return response."""
     request_json = json.dumps(request) + "\n"
+    if proc.stdin is None or proc.stdout is None:
+        raise RuntimeError("process pipes not open")
     proc.stdin.write(request_json)
     proc.stdin.flush()
 
@@ -31,7 +35,7 @@ def send_request(proc: subprocess.Popen, request: dict) -> dict:
     return json.loads(response_line)
 
 
-def main():
+def main() -> None:
     proc = run_mcp_server()
 
     try:
@@ -89,7 +93,8 @@ def main():
         print(search_response.get("result", {}).get("content", [{}])[0].get("text", ""))
 
     finally:
-        proc.stdin.close()
+        if proc.stdin is not None:
+            proc.stdin.close()
         proc.terminate()
         proc.wait()
 

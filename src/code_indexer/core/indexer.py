@@ -1,5 +1,4 @@
 import ast
-from collections.abc import Iterator
 import fnmatch
 import hashlib
 import logging

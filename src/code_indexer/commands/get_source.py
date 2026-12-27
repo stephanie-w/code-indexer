@@ -8,7 +8,6 @@ import click
 
 from ..formatters.base import FormatterContext
 from ..formatters.json_fmt import JSONFormatter
-from ..formatters.text import TextFormatter
 from ..persistence import DatabaseManager
 from .workspace import resolve_query_codebases
 

@@ -1,8 +1,10 @@
 # Justfile
 # Unified task runner for puzzles-extractor
-
 # Configuration
+
 set shell := ["bash", "-uc"]
+
+export UV_FROZEN := "1"
 
 # ========== DEFAULT ==========
 
@@ -36,24 +38,24 @@ check: format-check lint typecheck security-check
 
 # [Fix] Automatically fix formatting and linting issues
 fix:
-    uv run ruff format src
-    uv run ruff check --fix --unsafe-fixes src
+    uv run ruff format
+    uv run ruff check --fix --unsafe-fixes
 
 # Format code with ruff
 format:
-    uv run ruff format src
+    uv run ruff format
 
 # Check formatting without making changes
 format-check:
-    uv run ruff format --check src
+    uv run ruff format --check
 
 # Run linting with ruff
 lint:
-    uv run ruff check src
+    uv run ruff check
 
-# Run type checking with mypy
+# Run type checking with ty
 typecheck:
-    uv run mypy src
+    uv run ty check
 
 # Run pre-commit on all files
 pre-commit:
@@ -75,10 +77,10 @@ pre-commit-run-all:
 
 # [Test] Run tests with pytest
 test:
-    uv run pytest -v
+    uv run pytest -n auto -v
 
 # Run all tests (including coverage)
-test-all: test-cov security-check
+test-all: test-cov
     @echo "Full test suite completed! ✅"
 
 # Run tests with coverage report
@@ -87,7 +89,7 @@ test-cov:
 
 # Run fast tests only (skips slow markers)
 test-fast:
-    uv run pytest -v -m "not slow"
+    uv run pytest -n auto -v -m "not slow"
 
 # ========== SECURITY ==========
 
@@ -123,7 +125,7 @@ docs-serve:
 
 # Clean all build artifacts, caches, and temporary files
 clean:
-    rm -rf build/ dist/ .pytest_cache/ .mypy_cache/ .ruff_cache/ htmlcov/ .coverage
+    rm -rf build/ dist/ .pytest_cache/ .ty_cache/ .ruff_cache/ htmlcov/ .coverage
     find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
     find . -type f -name "*.pyc" -delete
 

@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +31,7 @@ async def run_server() -> None:
         )
 
 
-@server.list_tools()  # type: ignore
+@server.list_tools()
 async def list_tools() -> list[Tool]:
     """List all available MCP tools."""
     return [
@@ -110,7 +109,7 @@ async def list_tools() -> list[Tool]:
     ]
 
 
-@server.call_tool()  # type: ignore
+@server.call_tool()
 async def call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     """Handle tool calls by dispatching to appropriate handlers."""
     if name == "search_symbols":

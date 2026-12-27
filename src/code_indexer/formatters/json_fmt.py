@@ -1,5 +1,4 @@
 import json
-from typing import Any
 
 from .base import FormatterContext, OutputFormatter
 

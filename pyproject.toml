@@ -14,28 +14,24 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "mypy>=1.14.1",
     "pytest-cov>=5.0.0",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
 ]
 
 [project.scripts]
 code-indexer = "code_indexer.cli:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["uv_build>=0.9.0,<0.12"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
-
-[tool.uv]
-package = true
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/code_indexer"]
 
 [tool.ruff]
 target-version = "py313"
@@ -54,6 +50,8 @@ extend-exclude = [
     "build",
     "dist",
     "node_modules",
+    ".agents",
+    "apm_modules",
 ]
 
 [tool.ruff.lint]
@@ -67,21 +65,21 @@ select = [
     "UP",  # pyupgrade
     "YTT", # flake8-2020
     "RUF", # ruff-specific rules
+    "S",   # flake-bandit
+    "ANN",
 ]
 ignore = [
-    "B008",  # do not perform function calls in argument defaults
-    "B905",  # zip without strict argument
     "E501",  # line too long (handled by line-length)
-    "F401",  # unused import (for __init__.py)
     "RUF012", # mutable class defaults
 ]
+
 unfixable = [
     "F401",  # unused import
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
-"tests/**/*.py" = ["S101"]
+"tests/**/*" = ["S", "ANN"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["code_indexer"]
@@ -94,31 +92,13 @@ order-by-type = false
 [tool.ruff.format]
 quote-style = "double"
 
-[tool.mypy]
-python_version = "3.13"
-warn_return_any = true
-warn_unused_configs = true
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
-check_untyped_defs = true
-disallow_untyped_decorators = true
-no_implicit_optional = true
-warn_redundant_casts = true
-warn_unused_ignores = true
-warn_no_return = true
-warn_unreachable = true
-strict_equality = true
-ignore_missing_imports = true
+[tool.ty.src]
+exclude = ["demos", ".agents", "apm_modules", ".worktrees"]
 
-[[tool.mypy.overrides]]
-module = [
-    "tests.*",
-    "test.*",
-]
-disallow_untyped_defs = false
-disallow_incomplete_defs = false
-
-[[tool.mypy.overrides]]
-module = "sklearn.*,yaml.*,fitz.*"
-ignore_missing_imports = true
-
+[tool.ty.rules]
+possibly-missing-attribute = "error"
+possibly-missing-import = "error"
+possibly-unresolved-reference = "error"
+redundant-cast = "error"
+unused-ignore-comment = "error"
+unused-type-ignore-comment = "error"

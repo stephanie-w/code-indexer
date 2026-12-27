@@ -4,13 +4,11 @@ import json
 import logging
 from pathlib import Path
 import sqlite3
-from typing import Any
 
 import click
 
-from ..formatters.base import FormatterContext, OutputFormatter
+from ..formatters.base import FormatterContext
 from ..formatters.json_fmt import JSONFormatter
-from ..formatters.text import TextFormatter
 from ..persistence import DatabaseManager, get_database_path
 
 
@@ -79,7 +77,7 @@ def db_tables() -> None:
 
         click.echo("Database tables:")
         for (table_name,) in tables:
-            cursor.execute(f"SELECT COUNT(*) FROM {table_name}")
+            cursor.execute(f"SELECT COUNT(*) FROM {table_name}")  # noqa: S608
             count = cursor.fetchone()[0]
             click.echo(f"  {table_name}: {count} rows")
 
@@ -187,7 +185,7 @@ def db_export(output_path: str) -> None:
         tables = cursor.fetchall()
 
         for (table_name,) in tables:
-            cursor.execute(f"SELECT * FROM {table_name}")
+            cursor.execute(f"SELECT * FROM {table_name}")  # noqa: S608
             rows = cursor.fetchall()
             data[table_name] = [dict(row) for row in rows]
 

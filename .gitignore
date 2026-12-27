@@ -224,4 +224,7 @@ screenshots/
 # AI
 .gemini/
 .opencode/
+
+# Git worktrees
+.worktrees/
  

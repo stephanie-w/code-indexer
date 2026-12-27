@@ -1,13 +1,11 @@
 """Codebase management commands."""
 
 import logging
-from typing import Any
 
 import click
 
-from ..formatters.base import FormatterContext, OutputFormatter
+from ..formatters.base import FormatterContext
 from ..formatters.json_fmt import JSONFormatter
-from ..formatters.text import TextFormatter
 from ..persistence import DatabaseManager
 
 

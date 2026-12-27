@@ -23,8 +23,8 @@ class _GitError(Exception):
 
 def _run_git(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(
-            ["git", "-C", str(cwd), *args],
+        return subprocess.run(  # noqa: S603
+            ["git", "-C", str(cwd), *args],  # noqa: S607
             capture_output=True,
             text=True,
             check=False,

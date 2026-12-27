@@ -1,9 +1,9 @@
 from pathlib import Path
+
 from code_indexer.core.indexer import (
-    parse_file,
-    index_directory,
-    should_ignore_path,
     get_default_ignore_patterns,
+    parse_file,
+    should_ignore_path,
 )
 from code_indexer.models.symbol import SymbolKind
 
