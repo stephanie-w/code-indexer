@@ -331,9 +331,19 @@ def filter_outline_by_scope(outline: Outline, scope: OutlineScope) -> Outline:
     return Outline(path=outline.path, line_count=outline.line_count, symbols=symbols)
 
 
+def _escape_non_printable(text: str) -> str:
+    """Escape non-printable characters to prevent terminal control injection."""
+    if text.isprintable():
+        return text
+    return "".join(
+        ch if ch.isprintable() else ch.encode("unicode_escape").decode("ascii")
+        for ch in text
+    )
+
+
 def render_text(outline: Outline) -> str:
     """Render an outline as compact plain text."""
-    lines = [f"{outline.path} ({outline.line_count} lines)"]
+    lines = [f"{_escape_non_printable(outline.path)} ({outline.line_count} lines)"]
     for symbol in outline.symbols:
         indent = "    " if symbol.kind == "method" else "  "
         lines.append(

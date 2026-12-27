@@ -1090,7 +1090,8 @@ def test_outline_missing_file_and_diff_is_usage_error(runner):
     assert result.exit_code == 2
     assert result.stdout == ""
     assert "Usage:" in result.stderr
-    assert "Error:" in result.stderr
+    assert "FILE is required unless --diff <ref> is provided" in result.stderr
+    assert isinstance(result.exception, SystemExit)
 
 
 def test_outline_diff_autodiscovery_text_and_skips(tmp_path, runner, monkeypatch):
@@ -1317,6 +1318,56 @@ def test_outline_diff_autodiscovery_errors_parse_and_read(
     assert read_result.exit_code == 1
     assert read_result.stdout == ""
     assert read_result.stderr.startswith("Error: cannot read app.py:")
+
+
+def test_outline_diff_autodiscovery_skips_symlinks(tmp_path, runner, monkeypatch):
+    repo = _init_repo(tmp_path, {"app.py": "def f():\n    return 1\n"})
+    outside = tmp_path / "secret.py"
+    outside.write_text("def leaked(value='secret'):\n    pass\n", encoding="utf-8")
+    (repo / "leak.py").symlink_to(outside)
+    _git(repo, "add", "leak.py")
+    _git(repo, "commit", "-qm", "add symlink")
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(cli, ["outline", "--diff", "HEAD~1"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    assert result.stdout == ""
+    assert "leaked" not in result.output
+
+
+def test_outline_diff_autodiscovery_rejects_oversized_file(
+    tmp_path, runner, monkeypatch
+):
+    repo = _init_repo(tmp_path, {"app.py": "def f():\n    return 1\n"})
+    oversized = "# filler\n" * (1024 * 1024 // 9 + 2)
+    _commit_file(repo, "big.py", oversized)
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(cli, ["outline", "--diff", "HEAD~1"])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error: cannot read big.py: file exceeds ")
+
+
+def test_outline_diff_autodiscovery_escapes_control_chars_in_paths(
+    tmp_path, runner, monkeypatch
+):
+    repo = _init_repo(tmp_path, {"app.py": "def f():\n    return 1\n"})
+    weird = "bad\x1b[2J.py"
+    (repo / weird).write_text("def g():\n    return 1\n", encoding="utf-8")
+    _git(repo, "add", weird)
+    _git(repo, "commit", "-qm", "weird name")
+    monkeypatch.chdir(repo)
+
+    result = runner.invoke(cli, ["outline", "--diff", "HEAD~1"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    assert "\x1b" not in result.stdout
+    assert "bad\\x1b[2J.py" in result.stdout
 
 
 def test_outline_diff_autodiscovery_scope_skips_unreadable_out_of_scope(

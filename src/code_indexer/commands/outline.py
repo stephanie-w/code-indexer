@@ -117,6 +117,23 @@ class _OutlineFileError(Exception):
     """Raised when a discovered file cannot be read or parsed."""
 
 
+_MAX_SOURCE_BYTES = 1024 * 1024
+
+
+def _resolve_discovered_file(root: Path, rel_path: str) -> Path | None:
+    """Return the real path of a regular in-repo file, or ``None`` to skip it."""
+    candidate = root / rel_path
+    if candidate.is_symlink() or not candidate.is_file():
+        return None
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError:
+        return None
+    if not resolved.is_relative_to(root) or not resolved.is_file():
+        return None
+    return resolved
+
+
 def _outline_changed_files(
     diff_ref: str,
     scope: OutlineScope,
@@ -131,12 +148,18 @@ def _outline_changed_files(
             continue
         if not matches_scope(rel_path, scope):
             continue
-        file_path = root / rel_path
-        if not file_path.is_file():
+        file_path = _resolve_discovered_file(root, rel_path)
+        if file_path is None:
             continue
         try:
+            if file_path.stat().st_size > _MAX_SOURCE_BYTES:
+                raise _OutlineFileError(
+                    f"cannot read {rel_path}: file exceeds {_MAX_SOURCE_BYTES} bytes"
+                )
             source = file_path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
+        except OSError as exc:
+            raise _OutlineFileError(f"cannot read {rel_path}: {exc}") from None
+        except UnicodeDecodeError as exc:
             raise _OutlineFileError(f"cannot read {rel_path}: {exc}") from None
         try:
             outline = build_outline(rel_path, source, max_sig_chars=max_sig_chars)
