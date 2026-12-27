@@ -57,7 +57,15 @@ methods with line ranges and signatures:
 code-indexer outline path/to/module.py
 code-indexer outline path/to/module.py --format text
 code-indexer outline path/to/module.py --format json
+code-indexer outline path/to/module.py --max-sig-chars 80
 ```
+
+Long function and method signatures can be bounded with `--max-sig-chars <N>`
+(positive integer). Omission disables truncation, preserving existing output.
+When a signature exceeds `N`, its parameter list is truncated to
+`... [<count> params]`, then `...`, then `()` while preserving the `def` /
+`async def` prefix, symbol name, return annotation, and line ranges. Class
+signatures are never truncated.
 
 Text output starts with `<path> (<line_count> lines)`, followed by
 `L<start>-<end> <signature>` lines indented two spaces for top-level symbols

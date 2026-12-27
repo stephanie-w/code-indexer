@@ -318,3 +318,167 @@ def test_outline_unwraps_annotated_metadata():
     outline = build_outline("cli.py", source)
     assert len(outline.symbols) == 1
     assert outline.symbols[0].signature == "def cmd(x: int | None=None) -> str"
+
+
+LONG_SOURCE = """\
+def long_function(alpha: int, beta: str, gamma: float, delta: bool) -> str:
+    return "x"
+"""
+
+
+def test_outline_max_sig_chars_truncates_long_function(tmp_path, runner):
+    path = _write(tmp_path, "long.py", LONG_SOURCE)
+
+    result = runner.invoke(cli, ["outline", str(path), "--max-sig-chars", "40"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    assert result.stdout == (
+        f"{path} (2 lines)\n"
+        "  L1-2 def long_function(... [4 params]) -> str\n"
+    )
+
+
+def test_outline_max_sig_chars_omitted_is_unchanged(tmp_path, runner):
+    path = _write(tmp_path, "long.py", LONG_SOURCE)
+
+    result = runner.invoke(cli, ["outline", str(path)])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == (
+        f"{path} (2 lines)\n"
+        "  L1-2 def long_function(alpha: int, beta: str, gamma: float, delta: bool) -> str\n"
+    )
+
+
+def test_outline_max_sig_chars_boundary(tmp_path, runner):
+    path = _write(tmp_path, "long.py", LONG_SOURCE)
+    full = "def long_function(alpha: int, beta: str, gamma: float, delta: bool) -> str"
+
+    at_limit = runner.invoke(
+        cli, ["outline", str(path), "--max-sig-chars", str(len(full))]
+    )
+    over_limit = runner.invoke(
+        cli, ["outline", str(path), "--max-sig-chars", str(len(full) - 1)]
+    )
+
+    assert at_limit.exit_code == 0, at_limit.output
+    assert f"L1-2 {full}\n" in at_limit.stdout
+    assert over_limit.exit_code == 0, over_limit.output
+    assert "L1-2 def long_function(... [4 params]) -> str\n" in over_limit.stdout
+
+
+def test_outline_max_sig_chars_fallbacks_and_skips(tmp_path, runner):
+    source = """\
+def long_function(alpha: int, beta: str, gamma: float, delta: bool) -> str:
+    return "x"
+
+def no_params() -> dict[str, list[int]]:
+    return {}
+
+class Empty:
+    pass
+"""
+    path = _write(tmp_path, "fallback.py", source)
+
+    # Preferred candidate is 40 chars; 39 forces the "..." fallback.
+    fallback = runner.invoke(
+        cli, ["outline", str(path), "--max-sig-chars", "39", "-f", "json"]
+    )
+    # Skeleton "def long_function() -> str" is 26 chars; 28 forces skeleton.
+    skeleton = runner.invoke(
+        cli, ["outline", str(path), "--max-sig-chars", "28", "-f", "json"]
+    )
+
+    assert fallback.exit_code == 0, fallback.output
+    symbols = json.loads(fallback.stdout)["symbols"]
+    assert symbols[0]["signature"] == "def long_function(...) -> str"
+    assert symbols[1]["signature"] == "def no_params() -> dict[str, list[int]]"
+    assert symbols[2]["signature"] == "class Empty"
+
+    assert skeleton.exit_code == 0, skeleton.output
+    symbols = json.loads(skeleton.stdout)["symbols"]
+    assert symbols[0]["signature"] == "def long_function() -> str"
+    assert symbols[1]["signature"] == "def no_params() -> dict[str, list[int]]"
+    assert symbols[2]["signature"] == "class Empty"
+
+
+def test_outline_max_sig_chars_async_and_methods(tmp_path, runner):
+    source = """\
+class Service:
+    async def run(self, a: int, b: str, c: float) -> bool:
+        return True
+
+async def helper(a: int, b: str, c: float) -> None:
+    pass
+"""
+    path = _write(tmp_path, "async.py", source)
+
+    result = runner.invoke(
+        cli, ["outline", str(path), "--max-sig-chars", "40", "-f", "json"]
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert set(payload) == {"path", "line_count", "symbols"}
+    for symbol in payload["symbols"]:
+        assert set(symbol) == {
+            "kind",
+            "name",
+            "signature",
+            "line_start",
+            "line_end",
+            "is_async",
+            "decorators",
+            "parent_class",
+        }
+    assert payload["symbols"][0]["kind"] == "class"
+    assert payload["symbols"][0]["signature"] == "class Service"
+    method = payload["symbols"][1]
+    assert method["signature"] == "async def run(... [4 params]) -> bool"
+    assert method["name"] == "run"
+    assert method["is_async"] is True
+    assert method["parent_class"] == "Service"
+    assert method["line_start"] == 2
+    assert method["line_end"] == 3
+    assert payload["symbols"][2]["signature"] == "async def helper(... [3 params]) -> None"
+
+
+def test_outline_help_documents_max_sig_chars(runner):
+    result = runner.invoke(cli, ["outline", "--help"])
+
+    assert result.exit_code == 0, result.output
+    assert "--max-sig-chars" in result.output
+    assert "truncation" in result.output.lower()
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "abc"])
+def test_outline_max_sig_chars_rejects_invalid(tmp_path, runner, value):
+    path = _write(tmp_path, "sample.py", "def f():\n    pass\n")
+
+    result = runner.invoke(cli, ["outline", str(path), "--max-sig-chars", value])
+
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert "Error: Invalid value for '--max-sig-chars'" in result.stderr
+
+
+def test_outline_docs_document_max_sig_chars():
+    readme = Path("README.md").read_text(encoding="utf-8")
+    skill = Path("skills/code-indexer-cli/SKILL.md").read_text(encoding="utf-8")
+
+    assert "--max-sig-chars" in readme
+    assert "truncat" in readme.lower()
+    assert "--max-sig-chars" in skill
+    assert "disabled" in (readme + skill).lower()
+
+    assert len(skill.splitlines()) <= 70
+    assert len(skill.split()) <= 450
+
+
+@pytest.mark.parametrize("bad", [0, -5])
+def test_build_outline_rejects_non_positive_max_sig_chars(bad):
+    from code_indexer.core.outline import build_outline
+
+    with pytest.raises(ValueError):
+        build_outline("x.py", "def f(a): pass\n", max_sig_chars=bad)

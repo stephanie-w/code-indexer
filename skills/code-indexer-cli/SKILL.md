@@ -25,16 +25,18 @@ structure statelessly (no index or database required):
 ```bash
 code-indexer outline path/to/file
 code-indexer outline path/to/file --format json
+code-indexer outline path/to/file --max-sig-chars 80
 ```
 
 It prints line ranges and signatures for top-level symbols and direct methods.
+`--max-sig-chars <N>` bounds long function/method signatures (default disabled).
 Use the ranges to pick a focused read or `get_source` slice.
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `code-indexer outline <file> [-f json]` | File skeleton with line ranges (stateless) |
+| `code-indexer outline <file> [-f json] [--max-sig-chars N]` | File skeleton with line ranges (stateless) |
 | `code-indexer search [pattern]` | Find symbols in cwd (auto-indexes/refreshes) |
 | `code-indexer get_source <qualified_name>` | Retrieve exact symbol source in cwd |
 | `code-indexer find-imports <module>` | Trace module imports in cwd |
