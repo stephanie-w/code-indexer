@@ -27,19 +27,23 @@ code-indexer outline path/to/file
 code-indexer outline path/to/file --format json
 code-indexer outline path/to/file --max-sig-chars 80
 code-indexer outline path/to/file --scope code
+code-indexer outline path/to/file --diff HEAD~1
 ```
 
 It prints line ranges and signatures for top-level symbols and direct methods.
 `--max-sig-chars <N>` bounds long function/method signatures (default disabled).
 `--scope [all|code|tests]` (default `all`) filters by test-file path: a scope
 mismatch exits `0` with an empty outline (header only in text, `"symbols": []`
-in JSON). Use the ranges to pick a focused read or `get_source` slice.
+in JSON). `--diff <ref>` filters to symbols overlapping changed lines in
+`<ref>...HEAD` (keeping enclosing class headers); no matches exit `0` with an
+empty outline, and git errors exit `1`. Use the ranges to pick a focused read or
+`get_source` slice.
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `code-indexer outline <file> [-f json] [--max-sig-chars N] [--scope S]` | File skeleton with line ranges (stateless) |
+| `code-indexer outline <file> [-f json] [--max-sig-chars N] [--scope S] [--diff REF]` | File skeleton with line ranges (stateless) |
 | `code-indexer search [pattern]` | Find symbols in cwd (auto-indexes/refreshes) |
 | `code-indexer get_source <qualified_name>` | Retrieve exact symbol source in cwd |
 | `code-indexer find-imports <module>` | Trace module imports in cwd |

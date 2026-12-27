@@ -6,12 +6,16 @@ import ast
 from dataclasses import dataclass
 import fnmatch
 import json
+import re
 from typing import Any, Literal
 
 
 SymbolKind = Literal["class", "method", "function"]
 OutlineScope = Literal["all", "code", "tests"]
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
+LineRange = tuple[int, int]
+
+_HUNK_HEADER_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
 @dataclass(frozen=True)
@@ -214,6 +218,89 @@ def build_outline(
         line_count=len(source.splitlines()),
         symbols=extract_outline(source, max_sig_chars=max_sig_chars),
     )
+
+
+def parse_diff_changed_ranges(diff_text: str, line_count: int) -> list[LineRange]:
+    """Parse unified diff hunk headers into inclusive current-file line ranges.
+
+    New-side hunk ranges are clamped to ``[1, line_count]``. Deletion-only
+    hunks (new-side count ``0``) map to the single line at their insertion
+    point so a symbol containing a deleted line is still considered changed.
+    """
+    if line_count < 1:
+        return []
+    ranges: list[LineRange] = []
+    for line in diff_text.splitlines():
+        match = _HUNK_HEADER_RE.match(line)
+        if match is None:
+            continue
+        start = int(match.group(1))
+        count = int(match.group(2)) if match.group(2) is not None else 1
+        if count == 0:
+            clamped = max(1, min(line_count, start))
+            ranges.append((clamped, clamped))
+            continue
+        end = start + count - 1
+        clamped_start = max(1, start)
+        clamped_end = min(line_count, end)
+        if clamped_start <= clamped_end:
+            ranges.append((clamped_start, clamped_end))
+    return ranges
+
+
+def _overlaps_changed_range(symbol: OutlineSymbol, ranges: list[LineRange]) -> bool:
+    return any(
+        symbol.line_start <= range_end and symbol.line_end >= range_start
+        for range_start, range_end in ranges
+    )
+
+
+def _enclosing_class_index(
+    symbols: list[OutlineSymbol], method_index: int
+) -> int | None:
+    method = symbols[method_index]
+    candidates = [
+        index
+        for index, symbol in enumerate(symbols)
+        if symbol.kind == "class"
+        and symbol.name == method.parent_class
+        and symbol.line_start <= method.line_start
+        and method.line_end <= symbol.line_end
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda index: symbols[index].line_start)
+
+
+def filter_outline_by_changed_lines(
+    outline: Outline, changed_ranges: list[LineRange]
+) -> Outline:
+    """Return an outline keeping symbols that overlap ``changed_ranges``.
+
+    Matched methods also keep their enclosing class header, without retaining
+    untouched sibling methods. Original symbol order and metadata are
+    preserved.
+    """
+    directly_matched = {
+        index
+        for index, symbol in enumerate(outline.symbols)
+        if _overlaps_changed_range(symbol, changed_ranges)
+    }
+    selected = set(directly_matched)
+    for index, symbol in enumerate(outline.symbols):
+        if (
+            index not in directly_matched
+            or symbol.kind != "method"
+            or symbol.parent_class is None
+        ):
+            continue
+        enclosing = _enclosing_class_index(outline.symbols, index)
+        if enclosing is not None:
+            selected.add(enclosing)
+    symbols = [
+        symbol for index, symbol in enumerate(outline.symbols) if index in selected
+    ]
+    return Outline(path=outline.path, line_count=outline.line_count, symbols=symbols)
 
 
 def is_test_file(path: str) -> bool:

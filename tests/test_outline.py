@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import subprocess
 
 from click.testing import CliRunner
 import pytest
@@ -727,3 +728,360 @@ def test_outline_help_documents_scope(runner):
     assert "--scope" in result.output
     for value in ("all", "code", "tests"):
         assert value in result.output
+
+
+def _git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout
+
+
+def _init_repo(tmp_path: Path, files: dict[str, str]) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    for name, content in files.items():
+        target = repo / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "base")
+    return repo
+
+
+def _commit_file(repo: Path, name: str, content: str, message: str = "change") -> None:
+    (repo / name).write_text(content, encoding="utf-8")
+    _git(repo, "add", name)
+    _git(repo, "commit", "-qm", message)
+
+
+@pytest.mark.parametrize(
+    ("diff_text", "line_count", "expected"),
+    [
+        ("@@ -1,2 +1,2 @@\n-x\n+y\n", 10, [(1, 2)]),
+        ("@@ -5 +7 @@\n-x\n+y\n", 10, [(7, 7)]),
+        ("@@ -4,1 +4,0 @@\n-x\n", 10, [(4, 4)]),
+        ("@@ -1,1 +12,0 @@\n-x\n", 10, [(10, 10)]),
+        ("@@ -1 +1,5 @@\n", 3, [(1, 3)]),
+        ("@@ -1 +0,0 @@\n", 0, []),
+        ("not a hunk\n@@ broken @@\n", 10, []),
+    ],
+)
+def test_parse_diff_changed_ranges_hunks(diff_text, line_count, expected):
+    from code_indexer.core.outline import parse_diff_changed_ranges
+
+    assert parse_diff_changed_ranges(diff_text, line_count) == expected
+
+
+def test_filter_outline_by_changed_lines_overlap_boundaries():
+    from code_indexer.core.outline import build_outline, filter_outline_by_changed_lines
+
+    source = "def first():\n    pass\n\ndef second():\n    pass\n"
+    outline = build_outline("sample.py", source)
+
+    assert [s.name for s in filter_outline_by_changed_lines(outline, []).symbols] == []
+    assert [
+        s.name for s in filter_outline_by_changed_lines(outline, [(1, 1)]).symbols
+    ] == ["first"]
+    assert [
+        s.name for s in filter_outline_by_changed_lines(outline, [(2, 2)]).symbols
+    ] == ["first"]
+    assert [
+        s.name for s in filter_outline_by_changed_lines(outline, [(2, 3)]).symbols
+    ] == ["first"]
+    assert [
+        s.name for s in filter_outline_by_changed_lines(outline, [(2, 4)]).symbols
+    ] == ["first", "second"]
+    assert [
+        s.name for s in filter_outline_by_changed_lines(outline, [(4, 4)]).symbols
+    ] == ["second"]
+    assert [
+        s.name for s in filter_outline_by_changed_lines(outline, [(6, 6)]).symbols
+    ] == []
+
+
+def test_filter_outline_preserves_enclosing_class_and_class_body_changes():
+    from code_indexer.core.outline import build_outline, filter_outline_by_changed_lines
+
+    source = """\
+class Service:
+    def first(self):
+        return 1
+
+    def second(self):
+        return 2
+
+    def third(self):
+        return 3
+
+    attr = 4
+"""
+    outline = build_outline("sample.py", source)
+
+    method_match = filter_outline_by_changed_lines(outline, [(5, 5)])
+    assert [
+        (s.kind, s.name, s.line_start, s.line_end) for s in method_match.symbols
+    ] == [
+        ("class", "Service", 1, 11),
+        ("method", "second", 5, 6),
+    ]
+    assert method_match.path == "sample.py"
+    assert method_match.line_count == 11
+
+    body_match = filter_outline_by_changed_lines(outline, [(11, 11)])
+    assert [(s.kind, s.name) for s in body_match.symbols] == [("class", "Service")]
+
+
+def test_filter_outline_preserves_only_actual_enclosing_class_with_duplicate_names():
+    from code_indexer.core.outline import build_outline, filter_outline_by_changed_lines
+
+    source = """\
+class Service:
+    def first(self):
+        return 1
+
+class Other:
+    def unrelated(self):
+        return 2
+
+class Service:
+    def changed(self):
+        return 3
+
+    def sibling(self):
+        return 4
+"""
+    outline = build_outline("sample.py", source)
+    filtered = filter_outline_by_changed_lines(outline, [(10, 10)])
+
+    assert [
+        (s.kind, s.name, s.line_start, s.line_end) for s in filtered.symbols
+    ] == [
+        ("class", "Service", 9, 14),
+        ("method", "changed", 10, 11),
+    ]
+
+
+def test_outline_without_diff_never_invokes_git(tmp_path, runner, monkeypatch):
+    path = _write(tmp_path, "outside.py", "def f():\n    pass\n")
+
+    def _fail(*args, **kwargs):
+        raise AssertionError("outline without --diff must not invoke git")
+
+    monkeypatch.setattr("code_indexer.commands.outline.subprocess.run", _fail)
+
+    result = runner.invoke(cli, ["outline", str(path)])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"{path} (2 lines)\n  L1-2 def f()\n"
+
+
+def test_outline_diff_filters_changed_symbols_and_preserves_class(tmp_path, runner):
+    base = """\
+class Service:
+    def keep(self):
+        return 1
+
+    def changed(self):
+        return 2
+
+    def also_keep(self):
+        return 3
+
+def untouched():
+    return 4
+
+def top_changed():
+    return 5
+"""
+    changed = base.replace("return 2", "return 20").replace("return 5", "return 50")
+    repo = _init_repo(tmp_path, {"app.py": base})
+    _commit_file(repo, "app.py", changed)
+    path = repo / "app.py"
+
+    result = runner.invoke(
+        cli, ["outline", str(path), "--diff", "HEAD~1", "--format", "json"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    payload = json.loads(result.stdout)
+    assert payload["path"] == str(path)
+    assert payload["line_count"] == 15
+    assert [
+        (s["kind"], s["name"], s["line_start"], s["line_end"])
+        for s in payload["symbols"]
+    ] == [
+        ("class", "Service", 1, 9),
+        ("method", "changed", 5, 6),
+        ("function", "top_changed", 14, 15),
+    ]
+
+
+def test_outline_diff_retains_symbol_for_deletion_only_hunk(tmp_path, runner):
+    base = """\
+def keep():
+    return 1
+
+def deleted():
+    value = 1
+    return value
+
+def tail():
+    return 3
+"""
+    changed = base.replace("    value = 1\n", "")
+    repo = _init_repo(tmp_path, {"app.py": base})
+    _commit_file(repo, "app.py", changed)
+
+    result = runner.invoke(
+        cli, ["outline", str(repo / "app.py"), "--diff", "HEAD~1", "-f", "json"]
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert [s["name"] for s in payload["symbols"]] == ["deleted"]
+
+
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_outline_diff_unchanged_file_emits_empty_outline(tmp_path, runner, fmt):
+    app = "def keep():\n    return 1\n"
+    repo = _init_repo(tmp_path, {"app.py": app, "other.py": "x = 1\n"})
+    _commit_file(repo, "other.py", "x = 2\n")
+    path = repo / "app.py"
+
+    result = runner.invoke(cli, ["outline", str(path), "--diff", "HEAD~1", "-f", fmt])
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    if fmt == "json":
+        assert json.loads(result.stdout) == {
+            "path": str(path),
+            "line_count": 2,
+            "symbols": [],
+        }
+    else:
+        assert result.stdout == f"{path} (2 lines)\n"
+
+
+def test_outline_diff_composes_with_scope_and_max_sig_chars(tmp_path, runner):
+    repo = _init_repo(
+        tmp_path,
+        {
+            "tests/test_app.py": (
+                "def long_function(alpha: int, beta: str, gamma: float, delta: bool) -> str:\n"
+                "    return 'a'\n"
+            )
+        },
+    )
+    _commit_file(
+        repo,
+        "tests/test_app.py",
+        (
+            "def long_function(alpha: int, beta: str, gamma: float, delta: bool) -> str:\n"
+            "    return 'b'\n"
+        ),
+    )
+    path = repo / "tests/test_app.py"
+
+    truncated = runner.invoke(
+        cli,
+        [
+            "outline",
+            str(path),
+            "--diff",
+            "HEAD~1",
+            "--max-sig-chars",
+            "40",
+            "-f",
+            "json",
+        ],
+    )
+    scoped_out = runner.invoke(
+        cli,
+        ["outline", str(path), "--diff", "HEAD~1", "--scope", "code"],
+    )
+
+    assert truncated.exit_code == 0, truncated.output
+    symbols = json.loads(truncated.stdout)["symbols"]
+    assert [s["name"] for s in symbols] == ["long_function"]
+    assert symbols[0]["signature"] == "def long_function(... [4 params]) -> str"
+
+    assert scoped_out.exit_code == 0, scoped_out.output
+    assert scoped_out.stderr == ""
+    assert scoped_out.stdout == f"{path} (2 lines)\n"
+
+
+@pytest.mark.parametrize("case", ["invalid_ref", "not_git", "missing_head"])
+def test_outline_diff_git_errors_exit_nonzero(tmp_path, runner, case):
+    if case == "not_git":
+        path = _write(tmp_path, "app.py", "def f():\n    pass\n")
+        ref = "HEAD"
+    else:
+        repo = _init_repo(tmp_path, {"app.py": "def f():\n    pass\n"})
+        path = repo / "app.py"
+        if case == "invalid_ref":
+            ref = "does-not-exist"
+        else:
+            _git(repo, "update-ref", "-d", "HEAD")
+            ref = "HEAD~1"
+
+    result = runner.invoke(cli, ["outline", str(path), "--diff", ref])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error:")
+
+
+def test_outline_diff_unavailable_git_is_reported(tmp_path, runner, monkeypatch):
+    path = _write(tmp_path, "app.py", "def f():\n    pass\n")
+
+    def _missing_git(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr("code_indexer.commands.outline.subprocess.run", _missing_git)
+
+    result = runner.invoke(cli, ["outline", str(path), "--diff", "HEAD~1"])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error:")
+
+
+def test_outline_diff_target_outside_repository_is_reported(tmp_path, runner):
+    _init_repo(tmp_path, {"app.py": "def f():\n    pass\n"})
+    outside = _write(tmp_path, "outside.py", "def g():\n    pass\n")
+
+    result = runner.invoke(cli, ["outline", str(outside), "--diff", "HEAD"])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error:")
+
+
+def test_outline_diff_help_and_docs(runner):
+    result = runner.invoke(cli, ["outline", "--help"])
+    readme = Path("README.md").read_text(encoding="utf-8")
+    skill = Path("skills/code-indexer-cli/SKILL.md").read_text(encoding="utf-8")
+
+    assert result.exit_code == 0, result.output
+    assert "--diff" in result.output
+    assert "<ref>...HEAD" in result.output
+    assert "--diff <ref>" in readme
+    assert "--diff" in skill
+
+
+def test_outline_diff_rejects_empty_ref_cleanly(tmp_path, runner):
+    repo = _init_repo(tmp_path, {"app.py": "def f():\n    pass\n"})
+
+    result = runner.invoke(cli, ["outline", str(repo / "app.py"), "--diff", ""])
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error:")

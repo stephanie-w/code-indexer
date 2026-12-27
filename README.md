@@ -59,7 +59,16 @@ code-indexer outline path/to/module.py --format text
 code-indexer outline path/to/module.py --format json
 code-indexer outline path/to/module.py --max-sig-chars 80
 code-indexer outline path/to/module.py --scope code
+code-indexer outline path/to/module.py --diff HEAD~1
 ```
+
+`--diff <ref>` compares committed changes in `<ref>...HEAD` using git and emits
+only symbols whose line range overlaps added or modified lines, preserving the
+enclosing class header for matched methods. Unchanged files emit an empty
+outline with exit `0` (header only in text, `"symbols": []` in JSON). Invalid
+refs, non-git directories, targets outside the repository, and git failures
+print an `Error:` message to stderr and exit `1`. Without `--diff`, git is not
+invoked.
 
 `--scope [all|code|tests]` defaults to `all`. Test files are paths with a
 `tests/` or `test/` directory segment, or a filename matching `test_*.py`,
