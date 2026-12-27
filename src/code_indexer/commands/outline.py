@@ -1,16 +1,74 @@
 """Outline command for code indexer."""
 
 from pathlib import Path
+import subprocess
 
 import click
 
 from ..core.outline import (
     build_outline,
+    filter_outline_by_changed_lines,
     filter_outline_by_scope,
+    LineRange,
     OutlineScope,
+    parse_diff_changed_ranges,
     render_json,
     render_text,
 )
+
+
+class _GitError(Exception):
+    """Raised when git cannot compute changed lines for a target file."""
+
+
+def _run_git(cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["git", "-C", str(cwd), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise _GitError("git is not installed or not available") from None
+    except OSError as exc:
+        raise _GitError(f"cannot run git: {exc}") from None
+
+
+def _git_changed_lines(path: Path, diff_ref: str, line_count: int) -> list[LineRange]:
+    if not diff_ref.strip():
+        raise _GitError("--diff requires a non-empty git ref")
+    if diff_ref.startswith("-"):
+        raise _GitError(f"invalid git ref: {diff_ref}")
+    target = path.resolve()
+    root_result = _run_git(target.parent, ["rev-parse", "--show-toplevel"])
+    if root_result.returncode != 0:
+        detail = root_result.stderr.strip() or "not a git repository"
+        raise _GitError(f"cannot resolve git repository for {path}: {detail}")
+    root_output = root_result.stdout.strip()
+    if not root_output:
+        raise _GitError(f"cannot resolve git repository for {path}")
+    root = Path(root_output).resolve()
+    try:
+        relative_path = target.relative_to(root)
+    except ValueError:
+        raise _GitError(f"file is outside git repository: {path}") from None
+    diff_result = _run_git(
+        root,
+        [
+            "diff",
+            "--no-ext-diff",
+            "--no-color",
+            "--unified=0",
+            f"{diff_ref}...HEAD",
+            "--",
+            relative_path.as_posix(),
+        ],
+    )
+    if diff_result.returncode != 0:
+        detail = diff_result.stderr.strip() or "git diff failed"
+        raise _GitError(f"cannot diff {path} against {diff_ref}: {detail}")
+    return parse_diff_changed_ranges(diff_result.stdout, line_count)
 
 
 @click.command()
@@ -34,8 +92,18 @@ from ..core.outline import (
     default="all",
     help="Symbol scope: all, code (non-test files), or tests",
 )
+@click.option(
+    "--diff",
+    "diff_ref",
+    default=None,
+    help="Only emit symbols overlapping changed lines in <ref>...HEAD",
+)
 def outline_command(
-    file: str, format: str, max_sig_chars: int | None, scope: OutlineScope
+    file: str,
+    format: str,
+    max_sig_chars: int | None,
+    scope: OutlineScope,
+    diff_ref: str | None,
 ) -> None:
     """Print a compact structural outline of a Python file without indexing."""
     path = Path(file)
@@ -58,6 +126,14 @@ def outline_command(
         reason = exc.msg or str(exc)
         click.echo(f"Error: cannot parse {file}: {reason}", err=True)
         raise SystemExit(1) from None
+
+    if diff_ref is not None:
+        try:
+            changed_ranges = _git_changed_lines(path, diff_ref, outline.line_count)
+        except _GitError as exc:
+            click.echo(f"Error: {exc}", err=True)
+            raise SystemExit(1) from None
+        outline = filter_outline_by_changed_lines(outline, changed_ranges)
 
     outline = filter_outline_by_scope(outline, scope)
 
