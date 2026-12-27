@@ -192,7 +192,7 @@ class DatabaseManager:
                     codebase_id,
                     name,
                     normalized_path,
-                    indexed_at or datetime.now(),
+                    (indexed_at or datetime.now()).isoformat(),
                 ),
             )
 
@@ -361,7 +361,7 @@ class DatabaseManager:
                     (
                         len(symbols_by_file),
                         len(symbols),
-                        datetime.now(),
+                        datetime.now().isoformat(),
                         codebase_id,
                     ),
                 )
@@ -572,7 +572,7 @@ class DatabaseManager:
                     SET file_count = ?, symbol_count = ?, indexed_at = ?
                     WHERE id = ?
                 """,
-                    (file_count, symbol_count, datetime.now(), codebase_id),
+                    (file_count, symbol_count, datetime.now().isoformat(), codebase_id),
                 )
 
                 conn.commit()

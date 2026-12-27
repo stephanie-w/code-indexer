@@ -218,7 +218,7 @@ class AsyncDatabaseManager:
                     codebase_id,
                     name,
                     normalized_path,
-                    indexed_at or datetime.now(),
+                    (indexed_at or datetime.now()).isoformat(),
                 ),
             )
 
@@ -321,7 +321,7 @@ class AsyncDatabaseManager:
                     (
                         len(symbols_by_file),
                         len(symbols),
-                        datetime.now(),
+                        datetime.now().isoformat(),
                         codebase_id,
                     ),
                 )
