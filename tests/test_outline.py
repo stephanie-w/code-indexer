@@ -403,6 +403,43 @@ class Empty:
     assert symbols[2]["signature"] == "class Empty"
 
 
+def test_outline_max_sig_chars_truncates_many_params_to_skeleton(tmp_path, runner):
+    path = _write(tmp_path, "long.py", LONG_SOURCE)
+
+    result = runner.invoke(cli, ["outline", str(path), "--max-sig-chars", "1"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == (
+        f"{path} (2 lines)\n"
+        "  L1-2 def long_function() -> str\n"
+    )
+
+
+def test_outline_max_sig_chars_async_and_methods_text(tmp_path, runner):
+    source = """\
+class Service:
+    async def run(self, a: int, b: str, c: float) -> bool:
+        return True
+
+async def helper(a: int, b: str, c: float) -> None:
+    pass
+"""
+    path = _write(tmp_path, "async.py", source)
+
+    result = runner.invoke(
+        cli, ["outline", str(path), "--max-sig-chars", "40"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    assert result.stdout == (
+        f"{path} (6 lines)\n"
+        "  L1-3 class Service\n"
+        "    L2-3 async def run(... [4 params]) -> bool\n"
+        "  L5-6 async def helper(... [3 params]) -> None\n"
+    )
+
+
 def test_outline_max_sig_chars_async_and_methods(tmp_path, runner):
     source = """\
 class Service:
@@ -452,7 +489,7 @@ def test_outline_help_documents_max_sig_chars(runner):
     assert "truncation" in result.output.lower()
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "abc"])
+@pytest.mark.parametrize("value", ["0", "-1", "abc", "1.5"])
 def test_outline_max_sig_chars_rejects_invalid(tmp_path, runner, value):
     path = _write(tmp_path, "sample.py", "def f():\n    pass\n")
 
