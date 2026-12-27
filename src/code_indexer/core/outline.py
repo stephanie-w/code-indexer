@@ -255,6 +255,23 @@ def _overlaps_changed_range(symbol: OutlineSymbol, ranges: list[LineRange]) -> b
     )
 
 
+def _enclosing_class_index(
+    symbols: list[OutlineSymbol], method_index: int
+) -> int | None:
+    method = symbols[method_index]
+    candidates = [
+        index
+        for index, symbol in enumerate(symbols)
+        if symbol.kind == "class"
+        and symbol.name == method.parent_class
+        and symbol.line_start <= method.line_start
+        and method.line_end <= symbol.line_end
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda index: symbols[index].line_start)
+
+
 def filter_outline_by_changed_lines(
     outline: Outline, changed_ranges: list[LineRange]
 ) -> Outline:
@@ -269,18 +286,19 @@ def filter_outline_by_changed_lines(
         for index, symbol in enumerate(outline.symbols)
         if _overlaps_changed_range(symbol, changed_ranges)
     }
-    matched_classes = {
-        symbol.parent_class
-        for index, symbol in enumerate(outline.symbols)
-        if index in directly_matched
-        and symbol.kind == "method"
-        and symbol.parent_class is not None
-    }
+    selected = set(directly_matched)
+    for index, symbol in enumerate(outline.symbols):
+        if (
+            index not in directly_matched
+            or symbol.kind != "method"
+            or symbol.parent_class is None
+        ):
+            continue
+        enclosing = _enclosing_class_index(outline.symbols, index)
+        if enclosing is not None:
+            selected.add(enclosing)
     symbols = [
-        symbol
-        for index, symbol in enumerate(outline.symbols)
-        if index in directly_matched
-        or (symbol.kind == "class" and symbol.name in matched_classes)
+        symbol for index, symbol in enumerate(outline.symbols) if index in selected
     ]
     return Outline(path=outline.path, line_count=outline.line_count, symbols=symbols)
 

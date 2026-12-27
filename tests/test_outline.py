@@ -838,6 +838,36 @@ class Service:
     assert [(s.kind, s.name) for s in body_match.symbols] == [("class", "Service")]
 
 
+def test_filter_outline_preserves_only_actual_enclosing_class_with_duplicate_names():
+    from code_indexer.core.outline import build_outline, filter_outline_by_changed_lines
+
+    source = """\
+class Service:
+    def first(self):
+        return 1
+
+class Other:
+    def unrelated(self):
+        return 2
+
+class Service:
+    def changed(self):
+        return 3
+
+    def sibling(self):
+        return 4
+"""
+    outline = build_outline("sample.py", source)
+    filtered = filter_outline_by_changed_lines(outline, [(10, 10)])
+
+    assert [
+        (s.kind, s.name, s.line_start, s.line_end) for s in filtered.symbols
+    ] == [
+        ("class", "Service", 9, 14),
+        ("method", "changed", 10, 11),
+    ]
+
+
 def test_outline_without_diff_never_invokes_git(tmp_path, runner, monkeypatch):
     path = _write(tmp_path, "outside.py", "def f():\n    pass\n")
 
