@@ -6,25 +6,25 @@ set shell := ["bash", "-uc"]
 default:
     @just -f {{justfile()}} --list
 
-# Outline a Python file's symbols without indexing
-outline file format="text":
-    uv run code-indexer outline {{quote(file)}} --format {{quote(format)}}
+# Outline a Python file's symbols or git-diff changed files without indexing
+outline file="" format="text" max_sig_chars="" scope="" diff="":
+    uv run code-indexer outline {{ if file != "" { quote(file) } else { "" } }} --format {{quote(format)}} {{ if max_sig_chars != "" { "--max-sig-chars " + quote(max_sig_chars) } else { "" } }} {{ if scope != "" { "--scope " + quote(scope) } else { "" } }} {{ if diff != "" { "--diff " + quote(diff) } else { "" } }}
 
 # Index a Python codebase path (default: current directory)
 index path="." name="" format="json":
     uv run code-indexer index {{quote(path)}} {{ if name != "" { "--name " + quote(name) } else { "" } }} --format {{quote(format)}}
 
 # Search symbols across indexed codebases
-search pattern="" kind="" codebase="" limit="50" format="json":
-    uv run code-indexer search {{ if pattern != "" { quote(pattern) } else { "" } }} {{ if kind != "" { "--kind " + quote(kind) } else { "" } }} {{ if codebase != "" { "--codebase " + quote(codebase) } else { "" } }} --limit {{quote(limit)}} --format {{quote(format)}}
+search pattern="" kind="" codebase="" path="" all="" limit="50" format="json":
+    uv run code-indexer search {{ if pattern != "" { quote(pattern) } else { "" } }} {{ if kind != "" { "--kind " + quote(kind) } else { "" } }} {{ if codebase != "" { "--codebase " + quote(codebase) } else { "" } }} {{ if path != "" { "--path " + quote(path) } else { "" } }} {{ if all != "" { "--all" } else { "" } }} --limit {{quote(limit)}} --format {{quote(format)}}
 
 # Retrieve source code for a symbol by its qualified name
-get-source qualified_name codebase="" format="json":
-    uv run code-indexer get_source {{quote(qualified_name)}} {{ if codebase != "" { "--codebase " + quote(codebase) } else { "" } }} --format {{quote(format)}}
+get-source qualified_name codebase="" path="" all="" format="json":
+    uv run code-indexer get_source {{quote(qualified_name)}} {{ if codebase != "" { "--codebase " + quote(codebase) } else { "" } }} {{ if path != "" { "--path " + quote(path) } else { "" } }} {{ if all != "" { "--all" } else { "" } }} --format {{quote(format)}}
 
 # Find all imports of a module across indexed codebases
-find-imports module codebase="" format="json":
-    uv run code-indexer find-imports {{quote(module)}} {{ if codebase != "" { "--codebase " + quote(codebase) } else { "" } }} --format {{quote(format)}}
+find-imports module codebase="" path="" all="" format="json":
+    uv run code-indexer find-imports {{quote(module)}} {{ if codebase != "" { "--codebase " + quote(codebase) } else { "" } }} {{ if path != "" { "--path " + quote(path) } else { "" } }} {{ if all != "" { "--all" } else { "" } }} --format {{quote(format)}}
 
 # Show index status and global database summary
 status format="json":
